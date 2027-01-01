@@ -1,0 +1,15 @@
+*.o
+*.d
+*.a
+.settings
+
+# CMake build trees (see README "Installation")
+build*/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+
+# Produced only by -DIMOD_BUILD_EXTRA_TOOLS=ON; not part of the old tracked
+# bin/ set, so keep it out of git status without hiding the tracked binaries.
+bin/pdbtool_gcc
+
