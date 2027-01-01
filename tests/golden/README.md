@@ -7,7 +7,7 @@ split, 47 stayed here, 10 went to iMODFIT and 4 to NMA. This repository added th
 (56 outputs) on 2026-12-30, so `expected.sha256` now holds 103.
 
 ```
-./compile.sh gcc
+cmake -S . -B build && cmake --build build -j
 tests/golden/check.sh                 # all suites, temporary work dir
 tests/golden/check.sh /tmp/g imorph   # one suite, chosen work dir
 ```

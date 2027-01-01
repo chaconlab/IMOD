@@ -383,8 +383,8 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Optional extras: tools with an old Release_* directory that compile*.sh
-# never built. Off by default so that the default build matches compile.sh.
+# Optional extras: tools with an old Release_* directory that the old build
+# scripts never built. Off by default, as those scripts left them out.
 #   pdbtool_gcc (GCC) / pdb (Intel), defprot (Intel only). pcatool moved to the NMA repository.
 #   inma, isearch (src/inma, src/confsearch): taken from the sbg tree, where
 #   only Intel makefiles existed (icpc/icpx -O3 -inline-level=2, MKL). The GCC

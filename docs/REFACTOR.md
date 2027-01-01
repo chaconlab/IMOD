@@ -87,10 +87,11 @@ a real one-byte overflow that is now fixed in source (2026-12-04), so the GCC fl
 with the distribution's default `_FORTIFY_SOURCE`. The note in `CMakeLists.txt` records this
 and the golden suite confirms the fortified build is byte-identical.
 
-`compile.sh` and `compile_imod.sh` are thin wrappers: they pick the flavor, create
-`build-gcc` / `build-intel`, forward any extra argument to the `cmake` configure step, and
-exit non-zero if a build fails. `compile_imod.sh` builds only the `imod_all` target.
-(`compile_imodfit.sh` went to IMODFIT with the fitting tools.)
+`compile.sh` and `compile_imod.sh` were kept for a while as thin wrappers over CMake (pick the
+flavor, create `build-gcc` / `build-intel`, forward extra arguments to the configure step;
+`compile_imod.sh` built only `imod_all`). They were deleted on 2027-01-02: CMake is the only
+build, the flavor is `-DIMOD_INTEL=ON`, and `cmake --build build --target imod_all` replaces
+`compile_imod.sh`. (`compile_imodfit.sh` had gone to IMODFIT with the fitting tools.)
 
 ## Code changes
 

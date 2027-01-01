@@ -99,13 +99,9 @@ cmake -S . -B build-extra -DIMOD_BUILD_EXTRA_TOOLS=ON
 cmake --build build-extra -j
 ```
 
-Partial builds, through the wrapper scripts or the targets directly (extra arguments to the scripts are forwarded to the `cmake` configure step):
+Partial builds, through the targets:
 
 ```bash
-./compile.sh                # every flavor whose toolchain is available
-./compile.sh gcc            # GCC flavor only
-./compile.sh intel          # Intel oneAPI flavor only
-./compile_imod.sh gcc       # only the iMOD tools
 cmake --build build --target imod_all     # imode, imc, imove, imodview
 cmake --build build --target imorph_all   # imorph and rmsd
 cmake --build build --target ilmode_all   # ilmode
