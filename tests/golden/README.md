@@ -32,15 +32,15 @@ scores, console output) must match exactly.
 They were generated from the GCC builds of the repositories that were
 merged here, before the merge:
 
-- `imod`: IMOD `refactor` branch (2fdfd93).
-- `imorph`: IMODFIT `refactor` branch (4588d01).
-- `ilmode`: ilmode `cmake` branch (3731743), built with its own copies of
+- `imod`: IMOD `refactor` branch (2026-12-03).
+- `imorph`: IMODFIT `refactor` branch (as of the iMORPH merge, 2026-12-03).
+- `ilmode`: ilmode `cmake` branch (2026-12-04), built with its own copies of
   the libraries. The merged build, which uses this repository's `libnma`,
   `libpdb` and `cmdl` (they differ from ilmode's only in printf formats,
   memory-release fixes and the hydrogen atom-name width), gives the same
   20 hashes.
 
-The standalone IMORPH repository (6ffa410) reproduces the `imorph`
+The standalone IMORPH repository (as created from iMOD on 2026-12-02) reproduces the `imorph`
 heavy-atom case exactly. Its CA case differs because it predates the fix
 that gives the CA-model pose refinement its own weight profile
 (`prof_wrmsd2` in `nmafit.cpp`, now in chaconlib's `apps/nmafit/`); the final RMSD moves from
