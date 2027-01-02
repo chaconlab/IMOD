@@ -20,6 +20,19 @@
 #include "libnma/include/libnma_matrix.h" // Some vector and matrix algebra routines
 #include "libpdb/include/Rotamer.h"
 #include "libnma/include/libnma_misc.h" // Mon's NMA Internal Coordinates related library
+#include <libtools/include/checked_io.h> // chacon::read_exact
+
+// std::random_shuffle (deprecated in C++14, removed in C++17) as libstdc++ implements it,
+// with rand() % (i+1): the same seed gives the same permutation, so the outputs do not change.
+static void legacy_random_shuffle(int *first, int *last)
+{
+	if(first == last) return;
+	for(int *i = first + 1; i != last; ++i)
+	{
+		int *j = first + rand() % ((i - first) + 1);
+		if(i != j) { int t = *i; *i = *j; *j = t; }
+	}
+}
 
 char version[]="1.5"; // version code
 char prog[]="ilmode"; // program name
@@ -65,7 +78,7 @@ char file_final[FILE_NAME];	// Morphed PDB structure file name
 char file_log[FILE_NAME]; // Log file
 char name[FILE_NAME];
 char base[FILE_NAME];
-char text[FILE_NAME*10];
+char text[FILE_NAME*10+128];
 char dummy[FILE_NAME*10];
 char saved_files[40*FILE_NAME]; // string to buffer screen output until the program end.
 
@@ -273,7 +286,7 @@ float dotprodnorm(float *v, float *w, int size, float mv = 0.0, float mw = 0.0);
 // Convert IC (dihedral) modes into Cartesian modes
 //	masses_sqrt --> Array of the square root of the atomic masses (one per loop atom)
 inline double *ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, float *masses_sqrt = NULL);
-inline void *ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, double *Aop, float *masses_sqrt = NULL);
+inline void ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, double *Aop, float *masses_sqrt = NULL);
 
 void move_loop_linear_steps(char *file, Macromolecule *mol, double *cevec, int imod, int ifpa, int nla, int steps=10, float factor=1.0);
 
@@ -430,19 +443,19 @@ void set_loop_coords(pdbIter *iter, int ifpa, int nla, float *coord);
 inline void update_loop_coords(pdbIter *iter, int ifpa, int nla, float *coord);
 
 // Show square matrix
-void show_matrix(double *matrix, int size, char *name = "Showing matrix:", char *fmt = " %6.2f");
+void show_matrix(double *matrix, int size, const char *name = "Showing matrix:", const char *fmt = " %6.2f");
 
 // Show cartesian normal mode in VMD
 void show_cartmode(float *coord, double *Aop, tri *props, int ifr, int nla, char *text, int imod, float factor=1.0);
 
 // Show a matrix vector-wise...
-void show_vectors(FILE *f, double *v, int size, int n, char *name = "Showing matrix vector-wise:", char *fmt = " %5.2e");
+void show_vectors(FILE *f, double *v, int size, int n, const char *name = "Showing matrix vector-wise:", const char *fmt = " %5.2e");
 
 // Show a single vector (double)
-void show_vector(FILE *f, double *v, int size, char *name = "Showing some vector:", char *fmt = " %5.2e", bool newline=true, bool newline2=true);
+void show_vector(FILE *f, double *v, int size, const char *name = "Showing some vector:", const char *fmt = " %5.2e", bool newline=true, bool newline2=true);
 
 // Show a single vector (float)
-void show_vector(FILE *f, float *v, int size, char *name = "Showing some vector:", char *fmt = " %5.2e", bool newline=true, bool newline2=true);
+void show_vector(FILE *f, float *v, int size, const char *name = "Showing some vector:", const char *fmt = " %5.2e", bool newline=true, bool newline2=true);
 
 // Reads all lines from a text file and returns the number of lines read (automatic memory allocation)
 //  file       --> File name
@@ -808,7 +821,7 @@ int main( int argc, char * argv[] )
 				fprintf(stderr, "%s> Error! Could not open /dev/urandom for read\n%s> Exit\n", prog, prog);
 				exit(2);
 			}
-			fread(b,1,4,fp);
+			chacon::read_exact(b,1,4,fp,"/dev/urandom");
 			l |= b[0] & 0xFF;
 			l <<= 8;
 			l |= b[1] & 0xFF;
@@ -866,7 +879,7 @@ int main( int argc, char * argv[] )
 	//
 
 	Residue *res;
-	int nipa;
+	int nipa = 0;
 
 	// Initialize aminoacids and nucleotids
 	init_aminoacids();
@@ -902,7 +915,7 @@ int main( int argc, char * argv[] )
 					exit(1);
 				}
 
-				nscan = sscanf(myline,"%s %d %d %s\n", &input[npdbs].fname, &input[npdbs].start, &input[npdbs].end, mystring);
+				nscan = sscanf(myline,"%s %d %d %s\n", input[npdbs].fname, &input[npdbs].start, &input[npdbs].end, mystring);
 
 				if( nscan != 4  )
 				{
@@ -950,14 +963,14 @@ int main( int argc, char * argv[] )
 	// Process all input PDBs in single (npdbs=1) or multiple run (npdbs>1) modes
 	for(int p = 0; p < npdbs; p++)
 	{
-		float delta0; // Initial Delta
-		float rmsd0; // Initial RMSD
-		float rmsd0_ncac; // Initial RMSD
-		float rmsd; // Current RMSD
+		float delta0 = 0.0; // Initial Delta
+		float rmsd0 = 0.0; // Initial RMSD
+		float rmsd0_ncac = 0.0; // Initial RMSD
+		float rmsd = 0.0; // Current RMSD
 
 		// Generate basename for current "p"
 		int len = strlen(input[p].fname) - 4;
-		strncpy(name, input[p].fname, len); // Concatenate without extension and dot
+		memcpy(name, input[p].fname, len); // Concatenate without extension and dot
 		name[len] = '\0'; // mandatory...
 		strcat(name,base); // Overwrite previous "name" with the general "base"
 		fprintf( stdout, "%s> Current basename: %s\n", prog, name );
@@ -1025,7 +1038,7 @@ int main( int argc, char * argv[] )
 			strcpy(saved_files + saved_files_len, text);
 		}
 
-		Macromolecule *mol, *molNCAC, *molini, *molini2, *molr2, *mol2, *molNCAC2;
+		Macromolecule *mol = NULL, *molNCAC, *molini, *molini2, *molr2 = NULL, *mol2 = NULL, *molNCAC2;
 
 		if(morph_switch) // Morphing stuff
 		{
@@ -1172,7 +1185,7 @@ int main( int argc, char * argv[] )
 		pdbIter *iterini2 = new pdbIter( molini2, true, true, true, true ); // Iterator to the initial (reference) macromolecule
 
 
-		pdbIter *itertar; // Iterator to target macromolecule
+		pdbIter *itertar = NULL; // Iterator to target macromolecule
 		if(morph_switch)
 			itertar = new pdbIter( mol2, true, true, true, true ); // Iterator to the initial (reference) macromolecule
 
@@ -1209,8 +1222,8 @@ int main( int argc, char * argv[] )
 
 		// Enable multiple loops processing
 		Macromolecule *loopsr;
-		Macromolecule *loops;
-		pdbIter *iter_loops; // Loops iterator
+		Macromolecule *loops = NULL;
+		pdbIter *iter_loops = NULL; // Loops iterator
 		int ri,rf;
 		int nloops = 1; // Number of loops per Loops Multi-PDB file
 		if(loops_switch)
@@ -1219,7 +1232,7 @@ int main( int argc, char * argv[] )
 			if(npdbs > 1) // Multi-run mode
 			{
 				int len = strlen(input[p].fname) - 4;
-				strncpy(dummy, input[p].fname, len); // Overwrite with current pdb name without extension
+				memcpy(dummy, input[p].fname, len); // Overwrite with current pdb name without extension
 				dummy[len] = '\0'; // required for "strncpy"
 				strcat(dummy, file_loops); // Concatenate without extension and dot
 				fprintf( stdout, "%s> Current Loops Multi-PDB file name: %s (file_loops= %s)\n", prog, dummy, file_loops );
@@ -1341,7 +1354,7 @@ int main( int argc, char * argv[] )
 		int size = 0; // NOT considering Nt-anchor PSI angle (its O atom should move if it were considered)
 		int num_atoms_loop=0; // Number of loop pseudo-atoms
 		int res_index = 0;
-		int resid;
+		int resid = 0;
 		for( iter_ch->pos_chain = 0; !iter_ch->gend_chain(); iter_ch->next_chain() )
 		{
 			ch = iter_ch->get_chain();
@@ -1518,7 +1531,7 @@ int main( int argc, char * argv[] )
 
 
 
-		int ifa2; // internal index of the first mobile atom of the target loop
+		int ifa2 = 0; // internal index of the first mobile atom of the target loop
 		int ila2; // internal index of the last mobile atom of the target loop
 		if(morph_switch)
 		{
@@ -1660,7 +1673,7 @@ int main( int argc, char * argv[] )
 		else
 		{
 			nevec = (int) (nevec_fact * size);
-			fprintf( stdout, "%s> Range of computed modes: 1-%d (%.0f%)\n", prog, nevec, nevec_fact*100);
+			fprintf( stdout, "%s> Range of computed modes: 1-%d (%.0f%%)\n", prog, nevec, nevec_fact*100);
 		}
 		// Checking
 		if(nevec > size)
@@ -1791,7 +1804,7 @@ int main( int argc, char * argv[] )
 			case 0: //   single random direction at f=0
 			case 1: // Multiple random direction at f=0
 			{
-				double modref; // Reference vector modulus
+				double modref = 0.0; // Reference vector modulus
 				traji=0;
 				if(verb > 1)
 				fprintf(stdout,"> Initial structure dumped into Muli-PDB\n");
@@ -1953,7 +1966,7 @@ int main( int argc, char * argv[] )
 					}
 
 					// Compute the Cartesian eigenvectors from the Internal Coordinates eigenvectors
-					double *cevec; // Cartesian eigenvectors
+					double *cevec = NULL; // Cartesian eigenvectors
 
 					if(scoring != 2) // Not angular scoring method
 					{
@@ -2057,7 +2070,7 @@ int main( int argc, char * argv[] )
 
 					if (verb > 0) {
 						sprintf(text,"%s> %4d ", prog, f);
-						sprintf(dummy,"");
+						dummy[0] = '\0';
 					}
 
 					// Compute modes amplitudes into "alpha" array
@@ -2461,7 +2474,7 @@ int main( int argc, char * argv[] )
 						refmode[ k ] = 0.0;
 
 
-					random_shuffle(&indx[0],&indx[neig]);
+					legacy_random_shuffle(&indx[0],&indx[neig]);
 
 					int ranm = rg->IRandom(1, neig);
 
@@ -2757,7 +2770,7 @@ int main( int argc, char * argv[] )
 						refmode[ k ] = 0.0;
 
 
-					random_shuffle(&indx[0],&indx[neig]);
+					legacy_random_shuffle(&indx[0],&indx[neig]);
 
 					int ranm = rg->IRandom(1, neig-2);
 
@@ -4124,7 +4137,7 @@ void hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *decin
 	num_units = un_index + 1; // total number of units --> M = size + 1
 
 	if(debug)
-		printf("Msg(hessianFast): Number of units: %ld (%d)\n",num_units,un_index);
+		printf("Msg(hessianFast): Number of units: %d (%d)\n",num_units,un_index);
 
 	int unipa_index;
 
@@ -4198,12 +4211,12 @@ void hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *decin
 
 	// Uabmn minimal-memory allocation (full-square + 6 cols. + Tij "on the fly" computation)
 	int uij_index = 0;
-	int uij1, uij2, uij3;
+	int uij1, uij2, uij3 = 0;
 
 	// MON: check "+1"
 	// +1 due to void element (when there are just Traslational/Rotational DoFs)
 	double ***Uij;
-	if( Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) ) ) // Uab[size]
+	if( (Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) )) ) // Uab[size]
 	{
 		for(i=0; i<(num_units*(num_units+1)/2); i++)
 			Uij[i] = NULL; // initialization
@@ -4242,11 +4255,11 @@ void hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *decin
 			if( Uij[uij_index] == NULL ) // If "Uij" is not computed yet (compute Uij only once!)
 			{
 				// "in situ" Uij memory allocation
-				if( Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 ) )
+				if( (Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 )) )
 				{
 					for(int m=0; m<6; m++)
 					{
-						if( Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 ) )
+						if( (Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 )) )
 						{
 							for(int n=0; n<6; n++)
 								Uij[uij_index][m][n] = 0.0;
@@ -4277,7 +4290,7 @@ void hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *decin
 					fprintf(stderr,"\tUij: a=%d b=%d uij1(row=%d col=%d) uij2(row=%d col=%d) uij3(row=%d col=%d) \n",a,b,undh[a],undh[b]+2,undh[a]-1,undh[b]+1,undh[a]-1,undh[b]+2);
 
 				// Computing Uij element
-				if( unipa[uij_index] != NULL ) // if "a" and "b" 's units interact
+				if( true ) // was "unipa[uij_index] != NULL", always true (a row of an array); if "a" and "b" 's units interact
 				{				// (whether they have ipas...) --> then, "T" must be computed
 					// Computing Tij element "on the fly"
 					// (ec.21) Noguti & Go 1983 pp.3685-90
@@ -4729,7 +4742,7 @@ double *hessianFast_mon(float *coord, float *coordCA, trd *der, tri *props, twid
 	num_units = un_index + 1; // total number of units --> M = size + 1
 
 	if(debug)
-		printf("Msg(hessianFast): Number of units: %ld (%d)\n",num_units,un_index);
+		printf("Msg(hessianFast): Number of units: %d (%d)\n",num_units,un_index);
 
 	int unipa_index;
 	int *p_int;
@@ -4815,12 +4828,12 @@ double *hessianFast_mon(float *coord, float *coordCA, trd *der, tri *props, twid
 
 	// Uabmn minimal-memory allocation (full-square + 6 cols. + Tij "on the fly" computation)
 	int uij_index = 0;
-	int uij1, uij2, uij3;
+	int uij1, uij2, uij3 = 0;
 
 	// MON: check "+1"
 	// +1 due to void element (when there are just Traslational/Rotational DoFs)
 	double ***Uij;
-	if( Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) ) ) // Uab[size]
+	if( (Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) )) ) // Uab[size]
 	{
 		for(i=0; i<(num_units*(num_units+1)/2); i++)
 			Uij[i] = NULL; // initialization
@@ -4862,11 +4875,11 @@ double *hessianFast_mon(float *coord, float *coordCA, trd *der, tri *props, twid
 			if( Uij[uij_index] == NULL ) // If "Uij" is not computed yet (compute Uij only once!)
 			{
 				// "in situ" Uij memory allocation
-				if( Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 ) )
+				if( (Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 )) )
 				{
 					for(int m=0; m<6; m++)
 					{
-						if( Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 ) )
+						if( (Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 )) )
 						{
 							for(int n=0; n<6; n++)
 								Uij[uij_index][m][n] = 0.0;
@@ -5317,7 +5330,7 @@ double *hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *de
 	num_units = un_index + 1; // total number of units --> M = size + 1
 
 	if(debug)
-		printf("Msg(hessianFast): Number of units: %ld (%d)\n",num_units,un_index);
+		printf("Msg(hessianFast): Number of units: %d (%d)\n",num_units,un_index);
 
 	int unipa_index;
 
@@ -5391,12 +5404,12 @@ double *hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *de
 
 	// Uabmn minimal-memory allocation (full-square + 6 cols. + Tij "on the fly" computation)
 	int uij_index = 0;
-	int uij1, uij2, uij3;
+	int uij1, uij2, uij3 = 0;
 
 	// MON: check "+1"
 	// +1 due to void element (when there are just Traslational/Rotational DoFs)
 	double ***Uij;
-	if( Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) ) ) // Uab[size]
+	if( (Uij = (double ***) malloc( sizeof(double **) * (num_units*(num_units+1)/2) )) ) // Uab[size]
 	{
 		for(i=0; i<(num_units*(num_units+1)/2); i++)
 			Uij[i] = NULL; // initialization
@@ -5435,11 +5448,11 @@ double *hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *de
 			if( Uij[uij_index] == NULL ) // If "Uij" is not computed yet (compute Uij only once!)
 			{
 				// "in situ" Uij memory allocation
-				if( Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 ) )
+				if( (Uij[uij_index] = (double **) malloc( sizeof(double *) * 6 )) )
 				{
 					for(int m=0; m<6; m++)
 					{
-						if( Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 ) )
+						if( (Uij[uij_index][m] = (double *) malloc( sizeof(double) * 6 )) )
 						{
 							for(int n=0; n<6; n++)
 								Uij[uij_index][m][n] = 0.0;
@@ -5470,7 +5483,7 @@ double *hessianFast(float *coord, float *coordCA, trd *der, tri *props, twid *de
 					fprintf(stderr,"\tUij: a=%d b=%d uij1(row=%d col=%d) uij2(row=%d col=%d) uij3(row=%d col=%d) \n",a,b,undh[a],undh[b]+2,undh[a]-1,undh[b]+1,undh[a]-1,undh[b]+2);
 
 				// Computing Uij element
-				if( unipa[uij_index] != NULL ) // if "a" and "b" 's units interact
+				if( true ) // was "unipa[uij_index] != NULL", always true (a row of an array); if "a" and "b" 's units interact
 				{				// (whether they have ipas...) --> then, "T" must be computed
 					// Computing Tij element "on the fly"
 					// (ec.21) Noguti & Go 1983 pp.3685-90
@@ -5963,12 +5976,12 @@ int diag_dggev(double *eigval, double *eigvect, double *mass_matrix, double *hes
 	*neig = 0;
 	for(n=0; n<sizex; n++)
 	{
-		if(verb>2)
+		if(verb) // was verb>2, always false for a bool
 			fprintf(stdout,"ar= %.10e, ai= %.10e, b= %.10e\n",alphar[n], alphai[n], beta[n]);
 
 		if(beta[n]!=0.0 && alphai[n]==0.0) // alphai == 0 means NO imaginary eigenvalue
 		{
-			if(verb>2)
+			if(verb) // was verb>2, always false for a bool
 				fprintf(stdout,"ar= %.10e, ai= %.10e, b= %.10e, lambda= %.10e\n",alphar[n], alphai[n], beta[n], alphar[n]/beta[n]);
 
 			eigval[*neig] = alphar[n] / beta[n];
@@ -6199,12 +6212,12 @@ inline int diag_dggev(double *eigval, double *eigvect, double *mass_matrix, doub
 	*neig = 0;
 	for(n=0; n<sizex; n++)
 	{
-		if(verb>2)
+		if(verb) // was verb>2, always false for a bool
 			fprintf(stdout,"ar= %.10e, ai= %.10e, b= %.10e\n",alphar[n], alphai[n], beta[n]);
 
 		if(beta[n]!=0.0 && alphai[n]==0.0) // alphai == 0 means NO imaginary eigenvalue
 		{
-			if(verb>2)
+			if(verb) // was verb>2, always false for a bool
 				fprintf(stdout,"ar= %.10e, ai= %.10e, b= %.10e, lambda= %.10e\n",alphar[n], alphai[n], beta[n], alphar[n]/beta[n]);
 
 			eigval[*neig] = alphar[n] / beta[n];
@@ -6477,7 +6490,7 @@ void diag_dsygvx(double *hess_matrix,double *mass_matrix,double *eigval, int siz
 //* =====================================================================
 
 // Show square matrix
-void show_matrix(double *matrix, int size, char *name, char *fmt)
+void show_matrix(double *matrix, int size, const char *name, const char *fmt)
 {
 	fprintf(stdout,"%s\n",name);
 	for(int i=0; i<size; i++)
@@ -6532,7 +6545,7 @@ void show_cartmode(float *coord, double *Aop, tri *props, int ifr, int nla, char
 }
 
 // Show a matrix vector-wise...
-void show_vectors(FILE *f, double *v, int size, int n, char *name, char *fmt)
+void show_vectors(FILE *f, double *v, int size, int n, const char *name, const char *fmt)
 {
 	fprintf(f,"%s\n",name);
 	for(int i=0; i < n;i++)
@@ -6545,7 +6558,7 @@ void show_vectors(FILE *f, double *v, int size, int n, char *name, char *fmt)
 }
 
 // Show a single vector
-void show_vector(FILE *f, double *v, int size, char *name, char *fmt, bool newline, bool newline2)
+void show_vector(FILE *f, double *v, int size, const char *name, const char *fmt, bool newline, bool newline2)
 {
 	if(newline)
 		fprintf(f,"%s\n",name);
@@ -6558,7 +6571,7 @@ void show_vector(FILE *f, double *v, int size, char *name, char *fmt, bool newli
 }
 
 // Show a single vector (float)
-void show_vector(FILE *f, float *v, int size, char *name, char *fmt, bool newline, bool newline2)
+void show_vector(FILE *f, float *v, int size, const char *name, const char *fmt, bool newline, bool newline2)
 {
 	if(newline)
 		fprintf(f,"%s\n",name);
@@ -6623,7 +6636,7 @@ inline double *ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, 
 	return Aop;
 }
 
-inline void  *ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, double *Aop, float *masses_sqrt)
+inline void ic2cart(double *eigvect, int nevec, trd *der, int size, int nla, double *Aop, float *masses_sqrt)
 {
 
 	// Cartesian modes
@@ -7324,7 +7337,7 @@ float *get_masses(pdbIter *iter, int num_atoms)
 // Moves atoms given an Internal Coordinates Normal Mode and a Step
 // Simple Rotations Scheme (Fast & Multi-Chain/Prot/DNA/RNA/SMOL): 3BB2R & Full-Atom models
 // Ref.: Choi, "On Updating Torsion Angles of Molecular Conformations" (2006).
-inline void move_loop_dihedral(pdbIter *iter, int ifr, int ilr, tri *props, double *uu, int size, int model, float step)
+inline void move_loop_dihedral(pdbIter *iter, int ifr, int ilr, tri *props, double *uu, int /*size*/, int model, float step)
 {
 	bool debug = false;
 	int j,j2;
@@ -7337,7 +7350,6 @@ inline void move_loop_dihedral(pdbIter *iter, int ifr, int ilr, tri *props, doub
 	double **dummy; // dummy rotation (dummy-matrix)
 	double **temp;
 	int num_res = 0;
-	int resn;
 
 	num_res = iter->num_fragment(); // gets number of fragments per current segment (to detect ending)
 
@@ -7378,7 +7390,7 @@ inline void move_loop_dihedral(pdbIter *iter, int ifr, int ilr, tri *props, doub
 	{
 		res = ( Residue * ) iter->get_fragment();
 		iter_res_atom = new pdbIter( res ); // iter residue atoms
-		resn = resnum_from_resname( res->getName() );
+		resnum_from_resname( res->getName() ); // the number is not used; kept for its warning on an unknown residue
 
 		if(debug)
 			fprintf(stdout,"%4d Residue %s  nan= %d\n",j, res->getName(), props[iter->pos_fragment].nan);
@@ -7818,7 +7830,7 @@ void anchor_drift(pdbIter *iter, pdbIter *iter2, tri *props, int ilr, float *p_d
 //	chain --> (OPTIONAL) Chain-ID for output Multi-PDB
 //	update --> (OPTIONAL) if "true", the "refmode" will be updated by current most overlapping mode
 //	RETURN --> Number of non-null eigenpairs
-inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
+inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsteps, int max_loops_save, double *eigval, double *eigvect, float rmsd_conv, pdbIter *iterini,
 		char *file_movie, float delta_rmsd, int *p_fi, char chain,  bool update)
 {
@@ -7859,7 +7871,7 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type
 	if(eigvect == NULL) // if not previously allocated
 		eigvect = (double *) malloc( sizeof(double) * (size + nco) * size );
 
-	float rmsd; // Current RMSD
+	float rmsd = 0.0; // Current RMSD
 	float last_rmsd = 0.0; // Last saved RMSD
 	mol->coordMatrix( &coord );
 
@@ -7915,7 +7927,6 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type
 
     anchor_drift(iterini, itermol, props, ilr, &adist0, &aang0);
 
-    double rmsdP;
 	for(int f = 0; f < nsteps; f++) // some maximum number of sampling steps
 	{
 
@@ -8031,7 +8042,6 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type
 			        break;
 			}
 
-			rmsdP = rmsd;
 			rmsd = rmsd_loop(iterini, itermol, ifa, na);
 
 
@@ -8121,7 +8131,7 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type
 	return neig; // Return the number of non-null eigenpairs
 }
 
-inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int type, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
+inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsteps, double *eigval, double *eigvect, float rmsd_conv, pdbIter *iterini,
 		char *file_movie, float delta_rmsd, int *p_fi, char chain, bool update)
 {
@@ -8155,7 +8165,6 @@ inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int type, tr
 	// Create iterators for RMSD computations
 	pdbIter *itermol = new pdbIter( mol, true, true, true, true ); // Iterator to current (moving) macromolecule
 	pdbIter *itermol2 = new pdbIter( mol, true, true, true, true ); // Iterator to current (moving) macromolecule to speed up Elastic Network refresh
-	int num_atoms = itermol->num_atom();
 
 	if(eigval == NULL) // if not previously allocated
 		eigval = (double *) malloc( sizeof(double) * (size + nco) );
@@ -8437,7 +8446,7 @@ inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int type, tr
 //	eigvect --> IC eigenvectors, automatic memory allocation if NULL (OUTPUT)
 //	der --> Derivatives (dr/dq), always allocated here (free elsewhere) (OUTPUT)
 //	RETURN --> Number of non-null eigenpairs
-int nma_loop(Macromolecule *mol, int model, int type, tri *props, float *masses, int ifa, int ifr, int ilr,
+int nma_loop(Macromolecule *mol, int model, int /*type*/, tri *props, float *masses, int ifa, int ifr, int ilr,
 		int na, int size, int nco, float cutoff, double *eigval, double *eigvect, trd **p_der)
 {
 	bool debug = false; // dump debug info

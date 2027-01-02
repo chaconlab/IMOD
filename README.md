@@ -80,7 +80,7 @@ If a dependency is missing, configure stops with a message naming it. Point CMak
 | `IMOD_USE_ENV_FLAGS` | `OFF` | While `OFF`, the `CXXFLAGS`, `CFLAGS`, `CPPFLAGS` and `LDFLAGS` of the environment are cleared before `project()`, so an active conda environment cannot add `-march=...` and silently change the numbers. `ON` keeps them |
 | `IMOD_BUILD_EXTRA_TOOLS` | `OFF` | Also builds `inma`, `isearch`, `pdbtool` (`pdb` in the Intel flavor) and `defprot` (Intel only), with the `libenergy` they need. These are the tools that had an old `Release_*` directory but that the `compile*.sh` scripts never ran; the default build produces exactly the binaries the old scripts did |
 | `IMOD_BIN_DIR` | `<repo>/bin` | Where the executables are written. `bin/` is tracked and holds the shipped binaries, so a verification build should point this elsewhere |
-| `IMOD_CHACONLIB_TAG` | `539136d488f83b783d9142ee6c26ee6bcec636a8` | The chaconlib commit `FetchContent` checks out |
+| `IMOD_CHACONLIB_TAG` | `6ab147a7ac5ec0e094f56f67d1713d628927c6dd` | The chaconlib commit `FetchContent` checks out |
 | `FETCHCONTENT_SOURCE_DIR_CHACONLIB` | unset | Path of a local chaconlib checkout, used instead of the download |
 
 ## Other flavors

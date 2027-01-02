@@ -29,6 +29,7 @@
 #include "libnma/include/libnma_cg.h" // Mon's NMA Coarse-Graining library
 #include "libnma/include/libnma_move.h" // Mon's NMA IC-Motion library
 #include "libnma/include/libnma_deriv.h" // Mon's NMA Derivatives library
+#include <libtools/include/checked_io.h> // chacon::read_exact
 
 double Kb = 0.00198717; // Kboltz (in Angstroms)
 // Boltzmann constant = 1.3806503 � 10-23 m2 kg s-2 K-1
@@ -44,9 +45,9 @@ char version[]="1.11"; // version code
 char file_pdb[FILE_NAME];
 char file_ptraj[FILE_NAME];
 char fix_file[FILE_NAME];
-char file_out[FILE_NAME];
+char file_out[FILE_NAME+64];
 char name[FILE_NAME];
-char dummy_string[FILE_NAME];
+char dummy_string[FILE_NAME+64];
 int nmodes=0; // number of modes to be considered
 int nframes=0; // number of frames
 int nmovs=0; // number of iterations (movements) per frame
@@ -140,7 +141,7 @@ int main( int argc, char * argv[] )
 	int natoms;
 
 	printf( "imc> Reading Input PDB file\n" );
-	Macromolecule *molr, *mol, *molNCAC;
+	Macromolecule *molr, *mol = NULL, *molNCAC = NULL;
 	molr = new Macromolecule( file_pdb );
 	molr->readPDB(file_pdb);
 	molr->info(stdout);
@@ -348,12 +349,12 @@ int main( int argc, char * argv[] )
 	}
 
 	// Number of eigenvectors to be computed (we need to know "size" first)
-    if(nevec_fact >= 1.0) // number of modes
-    	nmodes = (int) nevec_fact;
-    else if(nevec_fact > 0)
-    	nmodes = (int) (nevec_fact * size);
-    else // if nevec_fact < 0 (default)
-    	nmodes = nvects; // setting to the maximum available
+	if(nevec_fact >= 1.0) // number of modes
+		nmodes = (int) nevec_fact;
+	else if(nevec_fact > 0)
+		nmodes = (int) (nevec_fact * size);
+	else // if nevec_fact < 0 (default)
+		nmodes = nvects; // setting to the maximum available
 	if(nvects < nmodes)
 	{
 		nmodes = nvects; // setting to the maximum available
@@ -402,7 +403,7 @@ int main( int argc, char * argv[] )
 	// Center of Mass positioning
 	// K-matrix computation needs the PDB model placed in its CoM
 	// (each snapshot will be placed back to its initial position below)
-	double rd[3];
+	double rd[3] = {0};
 	if(mov_method==0 || mov_method==1)
 	{
 		// Shifting to the CoM
@@ -450,8 +451,8 @@ int main( int argc, char * argv[] )
 	double dpos[3];
 	double deriv[3];
 	Tcoor pos;
-	Macromolecule *molx,*molxCA,*molCA; // allocating copy of the readed macromolecule
-	pdbIter *iter_mol,*iter_molCA,*iter_temp;
+	Macromolecule *molx,*molxCA = NULL,*molCA = NULL; // allocating copy of the readed macromolecule
+	pdbIter *iter_mol,*iter_molCA = NULL,*iter_temp;
 	Atom *atom;
 	float *coord;
 	trd *der = NULL; // K-matrix pointer (NULL forces memory allocation)
@@ -506,7 +507,7 @@ int main( int argc, char * argv[] )
 	}
 
 	// Displacement vector allocation ("uu")
-	double *uu; // current motion
+	double *uu = NULL; // current motion
 	if(traj_format != 0)
 	{
 		uu = (double *) malloc( sizeof(double) * size );
@@ -1110,10 +1111,12 @@ int main( int argc, char * argv[] )
 					valid++;
 					// Saving fame as Multi-PDB trajectory (.pdb)
 					if(traj_format == 1)
+					{
 						if(model == 0 && mov_method != 3) // CA-model & Not lineal motion
 							molxCA->writeMPDB(file_out,(int)iter/nmovs);
 						else
 							molx->writeMPDB(file_out,(int)iter/nmovs);
+					}
 
 					// Saving fame as AMBER's trajectory (.x)
 					if(traj_format == 2)
@@ -1407,7 +1410,7 @@ void parseOptions(int argc, char** argv)
 			    fprintf(stderr, "Error! Could not open /dev/urandom for read\n");
 			    exit(2);
 			  }
-			  fread(b,1,4,fp);
+			  chacon::read_exact(b,1,4,fp,"/dev/urandom");
 			  l |= b[0] & 0xFF;
 			  l <<= 8;
 			  l |= b[1] & 0xFF;

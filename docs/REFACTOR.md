@@ -23,7 +23,7 @@ listed in [Behaviour changes](#behaviour-changes).
 | Original state | the `version 1.0` commit (2024-08-12), the last upstream commit before the refactor; the first commit is of 2021-10-22, and 131 upstream-era commits preceded the refactor |
 | Build before | one Eclipse-generated makefile set per module and configuration: `src/<module>/Release_gcc` and `Release_intel` (98 such files over 16 modules at the baseline, `Release2_*` for `libpdb`, `Release_gcc_imorph` and `iMORPH_MKL_intel` for `src/nmafit`), driven by `compile_imod.sh`; ten GCC modules were compiled with `-U_FORTIFY_SOURCE` |
 | Version now | `main`. On 2027-01-01 the history was squashed into a single commit, so the commits this record describes are no longer in git; they are identified below by date and content. |
-| Built with | chaconlib `539136d` (`IMOD_CHACONLIB_TAG` = `539136d488f83b783d9142ee6c26ee6bcec636a8`) |
+| Built with | chaconlib `6ab147a` (`IMOD_CHACONLIB_TAG` = `6ab147a7ac5ec0e094f56f67d1713d628927c6dd`) |
 
 ## What moved out
 
@@ -134,6 +134,16 @@ freeing) were moved into static helpers.
 only the include and the namespace change. `inma` takes no options, and `imorph` and `rmsd`
 went with `apps/` to chaconlib before this commit.
 
+**Compiler warnings (2027-01-02).** Every program, the extra tools included, builds without a
+warning under gcc 13 with `-Wall -Wextra`; `-fpermissive` and the `-Wno-*` flags are gone, and
+`IMOD_WERROR=ON` makes a warning an error (chaconlib included). The fixes: string parameters that
+are only read take `const char *`; output-name buffers are 64 bytes longer than the names they
+extend (`text`, `file_ptraj*`, `dummy_string`, `file_out`); `/dev/urandom` reads are checked
+(`chacon::read_exact`); zero initializers where gcc could not prove a variable set; braces on
+ambiguous `else`; `ilmode`'s `std::random_shuffle` (removed in C++17) became a copy of the
+libstdc++ algorithm, so the same seed gives the same permutation; `ilmode`'s `verb>2` on a `bool`
+(always false) and `unipa[i] != NULL` on an array row (always true) are written as what they did.
+
 **Shipped binaries.** The tracked `bin/` was rebuilt after each step that could move a
 byte: three times on 2026-12-04, twice on 2026-12-23 and eight times on 2026-12-30.
 
@@ -161,6 +171,8 @@ only makes an existing code path reachable through a new option.
 | 2026-12-30 | `imc`: added `--nomodel`, for a PDB that already is the coarse-grained model. The code supported it, no option enabled it. | New option; the golden suite does not use it. |
 | 2026-12-30 | built with chaconlib's review fixes, which fix the errors found in the review of the tools and file formats. The console output now says `Target PDB`. | `tests/golden/expected.sha256`: the hash of `imorphCA/run.out` was regenerated. |
 | 2026-12-30: the chaconlib pin updates up to the code of `b50a8ba` | fixes that reach IMOD through the libraries: the Intel `imode --save_cart` wrote wrong Cartesian modes because `libnma` used an uninitialised mass; residues too short for the C5 model now end with an error instead of a crash or NaN modes; long file paths and two crashes of the CA model; `vwMCA3x` body boundary. | Each chaconlib update was rerun against the golden suite; the shipped binaries were rebuilt after each. |
+| 2027-01-02 | `imodview --plot_axis` (affine clustering): the rotation axis was drawn through the centre of mass of the previous cluster, or of an unset array for the first one, because the centre was computed after the axis file was written. It is computed first now. | The golden suite does not use `--plot_axis`; the other imodview outputs are unchanged. |
+| 2027-01-02 | built with chaconlib `6ab147a` (warning fixes, no output change in the golden suite). | `tests/golden/expected.sha256` unchanged. |
 
 The golden suite itself grew: on 2026-12-30 the `imodVW` case was added for the
 V/W-array path next to the K-matrix path, and then extended to `-m 2`. Both were

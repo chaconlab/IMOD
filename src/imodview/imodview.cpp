@@ -81,7 +81,7 @@ float arrows_apart = 0.75; // Separation (in Angstroms) between arrows and paths
 bool path_middle_lines = false; // Enable or disable path middle lines
 
 // Input variables
-char file_pdb[FILE_NAME],file_nma[FILE_NAME],file_out[FILE_NAME],file_fix[FILE_NAME],name[FILE_NAME],text[FILE_NAME]; // file names
+char file_pdb[FILE_NAME],file_nma[FILE_NAME],file_out[FILE_NAME],file_fix[FILE_NAME],name[FILE_NAME],text[FILE_NAME+64]; // file names
 char colortext[20]; // color name string
 
 using namespace TCLAP;
@@ -167,7 +167,7 @@ int main(int argc, char **argv)
 	float amp,max_amp=0,amp_thr=0;
 	float pointx,pointy,pointz;
 	float pointx2,pointy2,pointz2;
-	int i,j,k,max_amp_atom,offset;
+	int i,j,k,max_amp_atom = 0,offset;
 	int num_atoms, num_res;
 	trs *nm;
 	double *evec,*eval;
@@ -213,7 +213,6 @@ int main(int argc, char **argv)
 	{
 	case 1: // DRAW ARROWS
 		// Reading "ptraj" NMs format
-		trs *nms1;
 		printf("Reading NMs according to ""ptraj"" format\n");
 		nm = read_ptraj(file_nma,num_atoms,&num_nms1);
 		// Some input checking...
@@ -269,6 +268,7 @@ int main(int argc, char **argv)
 		Segment *seg;
 		Chain *ch;
 		double com[3],nmav[3]; // Center of mass, and NM AVerage.
+		com[0] = com[1] = com[2] = 0.0; // not an initializer: a case label of the enclosing switch jumps over this block
 		offset = 0;
 		switch(arrow_level)
 		{
@@ -649,7 +649,7 @@ int main(int argc, char **argv)
 
 			// SAVING AND DUMPING CLUSTERING OUTPUT
 			float toterr;
-			double *atomcluster;
+			double *atomcluster = NULL;
 			if(pdb_clusters)
 				atomcluster = (double *) allocate(sizeof(double) * num_atoms, ""); // Allocating  memory for atom cluster ownership array
 
@@ -684,7 +684,7 @@ int main(int argc, char **argv)
 				error_elbow_D1[i] = error_elbow[i]-error_elbow[i+1];
 			}
 			error_elbow_D2[0] = 0; error_elbow_D2[1] = 0; error_elbow_S[0] = 0;  error_elbow_S[1] = 0;
-			double elbow_max = -1.0; int best_elbow;
+			double elbow_max = -1.0; int best_elbow = 0;
 			for(int i=2; i<requested-1; i++) {
 				error_elbow_D2[i] = error_elbow_D1[i]-error_elbow_D2[i+1];
 				error_elbow_S[i]=(error_elbow_D2[i]-error_elbow_D1[i+1])/(i/3.0);
@@ -848,6 +848,23 @@ int main(int argc, char **argv)
 					cluster = rclusters[r][c];
 					ncluster = rnatoms[r][c];
 
+					// Computing cluster center of mass (before the rotation axis below, which is drawn
+					// through it: it used to be computed after, so the axis went through the previous
+					// cluster's center, or an unset one for the first cluster)
+					float pos[3];
+					com[0] = com[1] = com[2] = 0.0;
+					for(int i = 0; i<ncluster; i++)
+					{
+						it->pos_atom = cluster[i];
+						(it->get_atom())->getPosition(pos);
+						com[0] += pos[0];
+						com[1] += pos[1];
+						com[2] += pos[2];
+					}
+					com[0] /= ncluster;
+					com[1] /= ncluster;
+					com[2] /= ncluster;
+
 					// COMPUTE AFFINE MODEL
 					// This function is intended to compute the Affine transformation: v = M·x + t
 					// (it uses homogeneous coordinates, i.e. a 4 elements vector to define a 3D position)
@@ -868,12 +885,9 @@ int main(int argc, char **argv)
 					//
 
 					// COMPUTE THE RIGID-BODY TRANSFORMATION MATRIX AND THE "OTHER" MOTION MATRIX
-					double affineRot[16],affineOther[16];
+					double affineRot[16];
 					for(int i=0; i<16; i++)
-					{
 						affineRot[i] = 0.0;
-						affineOther[i] = 0.0;
-					}
 					affineRot[2*4+1] = (affine[2*4+1] - affine[1*4+2])/2.0;
 					affineRot[2*4+0] = (affine[2*4+0] - affine[0*4+2])/2.0;
 					affineRot[1*4+0] = (affine[1*4+0] - affine[0*4+1])/2.0;
@@ -884,9 +898,7 @@ int main(int argc, char **argv)
 					affineRot[3*4+1] = affine[3*4+1];
 					affineRot[3*4+2] = affine[3*4+2];
 
-					// The difference should be the non-rigid transformation...
-					for(int i=0; i<16; i++)
-						affineOther[i] = affine[i] - affineRot[i];
+					// The difference (affine - affineRot) should be the non-rigid transformation (not used)
 
 					//draw the axis of rotation direction
 
@@ -1019,21 +1031,6 @@ int main(int argc, char **argv)
 						fclose(f_cluster);
 
 					}
-
-					// Computing cluster center of mass
-					float pos[3];
-					com[0] = com[1] = com[2] = 0.0;
-					for(int i = 0; i<ncluster; i++)
-					{
-						it->pos_atom = cluster[i];
-						(it->get_atom())->getPosition(pos);
-						com[0] += pos[0];
-						com[1] += pos[1];
-						com[2] += pos[2];
-					}
-					com[0] /= ncluster;
-					com[1] /= ncluster;
-					com[2] /= ncluster;
 
 					// SELECTING VALID SAMPLING POINTS (those not occluded by any neighboring atom)
 					//  First, the homogeneously-distributed spherical unit vectors are centered at current cluster CoM.
@@ -1453,7 +1450,7 @@ void getLengthPerUnit(float *lengthPerUnit, float *samples, int nsamples, double
 }
 
 // Get the best valid point (the one that leads to the best path)
-void getBest(double *affine, float *samples, int nsamples, int *cluster, int ncluster, int c, float *comf, float *lengthPerUnit, float *coords, float far2path_thr, float close2path_thr, float delta_sampling, int *atom_owner, int num_atoms, float integration_step, int *p_i_best, float *p_jmax_best, float *p_jmin_best, float *p_pathLength_best, char *paths_name)
+void getBest(double *affine, float *samples, int nsamples, int *cluster, int ncluster, int c, float */*comf*/, float *lengthPerUnit, float *coords, float far2path_thr, float close2path_thr, float delta_sampling, int *atom_owner, int num_atoms, float integration_step, int *p_i_best, float *p_jmax_best, float *p_jmin_best, float *p_pathLength_best, char *paths_name)
 {
 	bool debug = false;
 	bool collision = false; // if true, it stops path integration
@@ -1461,8 +1458,8 @@ void getBest(double *affine, float *samples, int nsamples, int *cluster, int ncl
 	float pathLength; // Current path length
 	int maxpathpoints; // Maximum number of points per path
 	int npathpoints; // Current number of points in path trajectory
-	float jmax,jmin; // Maximum and minimum path amplitude (in affine matrix units and without multiplying by integration_step)
-	float jmax_best,jmin_best; // Max/Min path amplitudes for the best trajectory
+	float jmax = 0.0,jmin = 0.0; // Maximum and minimum path amplitude (in affine matrix units and without multiplying by integration_step)
+	float jmax_best = 0.0,jmin_best = 0.0; // Max/Min path amplitudes for the best trajectory
 	float score,score_best; // Scores...
 	float pathLength_best; // Best path length
 	int i_best = -1; // Best sample index
@@ -1503,7 +1500,7 @@ void getBest(double *affine, float *samples, int nsamples, int *cluster, int ncl
 		printf("Maximum path length: %f  Maximum path points: %d  c= %d\n",maxLength,maxpathpoints,c);
 
 	// THIS PLOTS THE LONGEST PATHS (DO NOT DELETE)
-	FILE *f_paths;
+	FILE *f_paths = NULL;
 	if(paths_name != NULL)
 	{
 		if( (f_paths = fopen(paths_name, "w")) == NULL)
@@ -1784,7 +1781,7 @@ double Determinant(double **a,int n)
 // path_middle_lines --> Enable or disable path middle lines
 void drawArrow(int format, float *sample, double *affine, float jmin_best, float jmax_best, float pathLength_best, float lengthPerUnit, float *comf,
 		float delta_path, float integration_step, char *f_name, int arrow_number, float arrow_length, float ribbon_width, float arrow_width, float tip_width,
-		float tip_length, float arrow_aspect, float arrow_to_path, float min_aspect, float arrows_apart, bool path_middle_lines)
+		float /*tip_length*/, float arrow_aspect, float /*arrow_to_path*/, float /*min_aspect*/, float arrows_apart, bool path_middle_lines)
 {
 	bool debug = false;
 	bool triangles = true; // true --> Draws arrow with triangles, false --> with quads (Triangles look much better than quads in Jmol... why?)
@@ -1892,8 +1889,8 @@ void drawArrow(int format, float *sample, double *affine, float jmin_best, float
 	if(debug)
 		printf("pathLength_best= %f  arrow_length= %f  delta_path= %f  nsteps_max= %d  nsteps2_max= %d\n",pathLength_best,arrow_length,delta_path,nsteps_max,nsteps2_max);
 
-	FILE *f_best;
-	FILE *f_path;
+	FILE *f_best = NULL;
+	FILE *f_path = NULL;
 	char name[FILE_NAME];
 
 	switch(format)
@@ -2068,6 +2065,7 @@ void drawArrow(int format, float *sample, double *affine, float jmin_best, float
 
 			// PLOT ARROW/S
 			if(arrow_index < arrow_number && pathLength > arrow_start[arrow_index])
+			{
 				if(pathLength > arrow_tip[arrow_index])
 				{
 					if(tip_width-(ntip+1)*tip_increment < (delta_path/10) ) // Draw tip
@@ -2320,6 +2318,7 @@ void drawArrow(int format, float *sample, double *affine, float jmin_best, float
 						break;
 					}
 				}
+			}
 		}
 		else
 		{
@@ -2488,13 +2487,12 @@ void getMoreOwners(Macromolecule *mol, int **p_res_owner, char **p_chain_owner)
 	pdbIter *it_chain = new pdbIter(mol);
 	pdbIter *it_frag;
 	pdbIter *it_at;
-	Atom *at;
 	Fragment *frag;
 	Chain *chain;
 	int natoms = 0;
 	int num_atoms = mol->get_num_atoms();
-	int *res_owner; // Array telling which residue an atom belongs to
-	char *chain_owner; // Array telling which chain an atom belongs to
+	int *res_owner = NULL; // Array telling which residue an atom belongs to
+	char *chain_owner = NULL; // Array telling which chain an atom belongs to
 
 	// Memory allocation
 	if(*p_res_owner == NULL)
@@ -2514,7 +2512,6 @@ void getMoreOwners(Macromolecule *mol, int **p_res_owner, char **p_chain_owner)
 			it_at = new pdbIter(frag);
 			for( it_at->pos_atom = 0; !it_at->gend_atom(); it_at->next_atom() ) // screen fragment's atoms
 			{
-				at = it_at->get_atom(); // get current atom
 				if(debug)
 					printf("atom %d belongs to fragment %d and chain %s\n", natoms, frag->getIdNumber(), chain->getName());
 				res_owner[natoms] = frag->getIdNumber();

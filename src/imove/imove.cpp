@@ -141,7 +141,7 @@ int main(int argc, char **argv)
 		}
 	}
 
-	Macromolecule *molx,*molNCACx;
+	Macromolecule *molx = NULL,*molNCACx = NULL;
 
 	// Needed further to convert normal modes into the appropriate atomic model
 	molini = new Macromolecule(molr); // Initial (readed and formatted) macromolecule copy
@@ -406,7 +406,7 @@ int main(int argc, char **argv)
 
 	// Needed to match different CG-models
 	// Warning: A "finer"-grained model is allways expected as input pdb!!!
-	Macromolecule *moli,*molNCAC;
+	Macromolecule *moli = NULL,*molNCAC;
 	floating *evec;
 	if(modeli != -1)
 	{
@@ -1485,13 +1485,12 @@ double molenergy(Macromolecule *mol,float *coord,twid *decint,int nipa)
 {
 	float *coord2;
 	double energy=0.0;
-	int k,l;
+	int k;
 	mol->coordMatrix(&coord2); // get single row coordinates from current Macromolecule
 
 	for(int i=0; i<nipa; i++)
 	{
 		k = 3*decint[i].k;
-		l = 3*decint[i].l;
 		energy += decint[i].C * ( pow(coord[k]-coord2[k],2) + pow(coord[k+1]-coord2[k+1],2) + pow(coord[k+2]-coord2[k+2],2) );
 	}
 

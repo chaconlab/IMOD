@@ -29,6 +29,7 @@
 #include "libnma/include/libnma_diag.h" // Mon's LAPACK Matrix Diagonalization calls
 #include "libnma/include/libnma_def.h" // Pablo's Deformability library
 #include "libnma/include/libnma_time.h" // Real-timer (Santi's)
+#include <libtools/include/checked_io.h> // chacon::read_exact
 
 
 /*==============================================================================================*/
@@ -42,9 +43,9 @@ char version[]="1.20"; // version code
 char file_pdb[PATH_BUF];
 char Kfile[PATH_BUF]; // Kfile input
 char name[PATH_BUF];
-char text[TEXT_BUF];
-char file_ptraj[PATH_BUF];
-char file_ptraj_cart[PATH_BUF];
+char text[TEXT_BUF+64];
+char file_ptraj[PATH_BUF+64];
+char file_ptraj_cart[PATH_BUF+64];
 char dummy_string[TEXT_BUF];
 char fix_file[PATH_BUF];
 char file_ss[PATH_BUF];
@@ -253,7 +254,7 @@ static void build_contacts( twid *&decint, int &nipa, timerReal &timer, TSfunc *
 static Macromolecule *coarse_grain_model( Macromolecule *molr, Conditions *ncac2,
 		Macromolecule *&molNCAC, int &num_atomsNCAC )
 {
-	Macromolecule *mol;
+	Macromolecule *mol = NULL;
 	switch(model)
 	{
 	case 0: // CA-IC model: CA + (NH and CO)-terminal model
@@ -1118,7 +1119,7 @@ int main( int argc, char * argv[] )
 		}
 	}
 
-	Macromolecule *mol,*molNCAC,*molini;
+	Macromolecule *mol,*molNCAC = NULL,*molini;
 	pdbIter *iter;
 	pdbIter *iter2;
 	int num_res = 0, num_atoms = 0, num_atomsNCAC = 0;
@@ -1500,8 +1501,8 @@ int main( int argc, char * argv[] )
 		}
 
 	// Allocating Cartesian modes memory
-	floating *evec, *evec_CA;
-	int size_cart, size_CA;
+	floating *evec = NULL, *evec_CA = NULL;
+	int size_cart = 0, size_CA = 0;
 	if( save_cart || save_wcart || deform_switch )
 	{
 		size_cart = num_atoms * 3;
@@ -1660,7 +1661,7 @@ int main( int argc, char * argv[] )
 	}
 
 	// OUTPUT DIFFERENT MODEL
-	Macromolecule *molf;
+	Macromolecule *molf = NULL;
 	if(modelf != -1 )
 	{
 		// Setting IC-Coarse-Graining model
@@ -2408,7 +2409,7 @@ void parseOptions(int argc, char** argv)
 			    fprintf(stderr, "Error! Could not open /dev/urandom for read\n");
 			    exit(2);
 			  }
-			  fread(b,1,4,fp);
+			  chacon::read_exact(b,1,4,fp,"/dev/urandom");
 			  l |= b[0] & 0xFF;
 			  l <<= 8;
 			  l |= b[1] & 0xFF;
@@ -2502,8 +2503,8 @@ void parseOptions(int argc, char** argv)
 				printf("Parser input: Computing and Saving output model covariance matrix (T=%fK) in binary packed storage format.\n",Ta);
 		}
 
-	    if(NoModel.isSet())
-	    	nomodel = true;
+		if(NoModel.isSet())
+			nomodel = true;
 
 		if(NThreads.isSet())
 		{

@@ -36,6 +36,7 @@
 // 	This is the gas constant R in (kcal/mol)/K.
 // SimTK_BOLTZMANN_CONSTANT_KCAL_ANGSTROM   SimTK_MOLAR_GAS_CONSTANT_KCAL_ANGSTROM
 // 	Boltzmann's constant in Kcal-Angstrom units of (kcal/mol)/kelvin; same as R.
+#undef PI // a chaconlib header defines a shorter PI
 #define PI 3.14159265358979323846
 #define MAXLINE 200 // Maximum number of characters per readed line
 double Kb = 0.00198717; // Kboltz (in Angstroms)
@@ -61,7 +62,7 @@ char file_ptraj[FILE_NAME];
 char file_out[FILE_NAME];
 char fix_file[FILE_NAME];
 char proj_file[FILE_NAME];
-char dummy_string[FILE_NAME];
+char dummy_string[FILE_NAME+64];
 char k_file[FILE_NAME];
 char file_loco[FILE_NAME]; // Input LOCO-ICOS file
 char file_energy[FILE_NAME]; // Output Energies file
@@ -131,12 +132,12 @@ int main(int argc, char **argv)
 	// Parsing Input
 	parseOptions(argc,argv);
 
-	Amp *amps; // Mode amplitudes array
+	Amp *amps = NULL; // Mode amplitudes array
 	int namps=0; // Number of mode amplitudes
 	int nsamps=1; // Total number of samples
-	FILE *f_energy;
+	FILE *f_energy = NULL;
 	FILE *f_clust; // For clustering...
-	Macromolecule **mols; // Array of macromolecules (all samples will be kept in memory)
+	Macromolecule **mols = NULL; // Array of macromolecules (all samples will be kept in memory)
 	if( amp_switch )
 	{
 		int i=0,x=0;
@@ -180,7 +181,7 @@ int main(int argc, char **argv)
 
 	// LOCO-ICOS initialization stuff...
 	double icosVertices[NVERT][3]; // Icosaedron vertices (size = 1.0)
-	double ****loco; // Loco energy data: loco[NAAS][NAAS][NDIS][NTRI]
+	double ****loco = NULL; // Loco energy data: loco[NAAS][NAAS][NDIS][NTRI]
 	if(loco_switch)
 	{
 		// Initialize icosahedron data
@@ -203,7 +204,7 @@ int main(int argc, char **argv)
 	}
 
 	// PD2 Bump filtering stuff
-	Conditions *c5conds;
+	Conditions *c5conds = NULL;
 	Condition *c5cond;
 	if(bump_switch)
 	{
@@ -247,7 +248,7 @@ int main(int argc, char **argv)
 	molr->readPDB(file_pdb);
 	molr->info(stdout);
 
-	Macromolecule *refr; // Readed reference
+	Macromolecule *refr = NULL; // Readed reference
 	if(ref_switch)
 	{
 		// Reading reference pdb
@@ -280,8 +281,8 @@ int main(int argc, char **argv)
 	if(modeli != -1) // if an exchange in the CG-model is demanded
 		molini = new Macromolecule(molr);
 
-	Macromolecule *molx,*molNCACx;
-	Macromolecule *refx;
+	Macromolecule *molx = NULL,*molNCACx = NULL;
+	Macromolecule *refx = NULL;
 
 	// Needed further to convert normal modes into the appropriate atomic model
 	molini = new Macromolecule(molr); // Initial (readed and formatted) macromolecule copy
@@ -388,7 +389,7 @@ int main(int argc, char **argv)
 		molx->writePDB( dummy_string, false ); // renumbers the PDB
 	}
 
-	bool *maskresmol,*maskresref,*maskmol,*maskref; // sequence alignment stuff (to deal with different sequence pdb reference)
+	bool *maskresmol,*maskresref,*maskmol = NULL,*maskref = NULL; // sequence alignment stuff (to deal with different sequence pdb reference)
 	int nmatch,nalimol,naliref; // sequence alignment stuff (to deal with different sequence pdb reference)
 	// Mon: Reading alignment mask file here?
 	if(ref_switch && aln_switch)
@@ -467,7 +468,7 @@ int main(int argc, char **argv)
 	// LOCO-ICOS energy stuff...
 	int *iseq=NULL; // mobile loop sequence in integer indices
 	char *seq; // 1-letter code sequence of Environment (without mobile loop)
-	int nseq; // number of residues
+	int nseq = 0; // number of residues
 	Macromolecule *locomol;
 	float *lococoord=NULL;
 	double locoe=0.0; // Loco-icos energy
@@ -491,7 +492,7 @@ int main(int argc, char **argv)
 	char *bumptype = NULL;
 	int *bumpres = NULL;
 	float *bumpcoord=NULL;
-	int nbump;
+	int nbump = 0;
 	double pd2e=0.0; // PD2 energy
 	if(bump_switch)
 	{
@@ -592,7 +593,7 @@ int main(int argc, char **argv)
 
 	// Needed to match different CG-models
 	// Warning: A "finer"-grained model is always expected as input pdb!!!
-	Macromolecule *moli,*molNCAC;
+	Macromolecule *moli = NULL,*molNCAC;
 	floating *evec;
 	if(modeli != -1)
 	{
@@ -929,7 +930,7 @@ int main(int argc, char **argv)
 	printf("%s> Maximum internal coordinate amplitude: %f\n",prog, max_factor);
 	double increment = max_factor/(ndiv-1);
 	double increment_old = 0.0;
-	double step;
+	double step = 0.0;
 
 	Macromolecule *dummy; // dummy model pdb
 	Macromolecule *dummyCA; // dummy model pdb
@@ -1113,7 +1114,7 @@ int main(int argc, char **argv)
 		if(!lineal_switch) // "sinusoidal" bounce
 			increment = 0.0;
 
-		float *steps;
+		float *steps = NULL;
 		if(loco_switch || bump_switch)
 			steps = (float *) malloc(sizeof(float) * ndiv);
 
@@ -1637,7 +1638,7 @@ int main(int argc, char **argv)
 
 		// Exhaustive sampling loop
 		double uua; // current mode amplitude
-		float rmsd,rmsdi; // Current and Initial RMSDs...
+		float rmsd = 0.0,rmsdi; // Current and Initial RMSDs...
 		int nsamples=0;
 		fprintf(stderr,"%s> Total number of samples requested: %d\n",prog,nsamps);
 
@@ -1819,9 +1820,9 @@ int main(int argc, char **argv)
 	}
 
 	if(proj_switch)
-		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,written_frames,prog);
+		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,written_frames);
 	else
-		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,ndiv,prog);
+		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,ndiv);
 
 	// Close energy file
 	if(loco_switch || harmonic_energy)
@@ -2080,13 +2081,12 @@ double molenergy(Macromolecule *mol,float *coord,twid *decint,int nipa)
 {
 	float *coord2;
 	double energy=0.0;
-	int k,l;
+	int k;
 	mol->coordMatrix(&coord2); // get single row coordinates from current Macromolecule
 
 	for(int i=0; i<nipa; i++)
 	{
 		k = 3*decint[i].k;
-		l = 3*decint[i].l;
 		energy += decint[i].C * ( pow(coord[k]-coord2[k],2) + pow(coord[k+1]-coord2[k+1],2) + pow(coord[k+2]-coord2[k+2],2) );
 	}
 
