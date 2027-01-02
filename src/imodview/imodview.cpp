@@ -53,7 +53,7 @@ int extend_size = 5; // Number of atoms threshold to consider cluster extension 
 float extend_cutoff = 10; // Distance (in Angstroms) to extend small clusters. (Default=10A)
 
 // Arrow-illustration related global variables
-int format = 2; // Output format for Arrows: 1=VMD, 2=JMol`s PMESH   (just arrows, the remaining visualization items will be only in VMD format)
+int arrow_format = 2; // Output format for Arrows: 1=VMD, 2=JMol`s PMESH   (just arrows, the remaining visualization items will be only in VMD format)
 int nsphere = 300; // Number of sphere points
 double rsphere = 50; // Radius of the sphere (for visualization only)
 
@@ -199,7 +199,7 @@ int main(int argc, char **argv)
 		exit(1);
 	}
 
-	if(format == 1) // if VMD
+	if(arrow_format == 1) // if VMD
 	{
 		fprintf(Fout,"molecule new\n");
 		fprintf(Fout,"display resetview\n");
@@ -291,7 +291,7 @@ int main(int argc, char **argv)
 					pointy2=pos[1]+nm[i + NM_considered * num_atoms].y*factor;
 					pointz2=pos[2]+nm[i + NM_considered * num_atoms].z*factor;
 
-					if(format == 1) // VMD
+					if(arrow_format == 1) // VMD
 					{
 						// Drawing cylinder
 						pointx=pos[0]+nm[i + NM_considered * num_atoms].x*factor*0.7;
@@ -359,7 +359,7 @@ int main(int argc, char **argv)
 						pointy2=com[1]+nmav[1]*factor;
 						pointz2=com[2]+nmav[2]*factor;
 
-						if(format == 1) // VMD
+						if(arrow_format == 1) // VMD
 						{
 							// Drawing cylinder
 							pointx=com[0]+nmav[0]*factor*0.7;
@@ -433,7 +433,7 @@ int main(int argc, char **argv)
 					pointy2=com[1]+nmav[1]*factor;
 					pointz2=com[2]+nmav[2]*factor;
 
-					if(format == 1) // VMD
+					if(arrow_format == 1) // VMD
 					{
 						// Drawing cylinder
 						pointx=com[0]+nmav[0]*factor*0.7;
@@ -502,7 +502,7 @@ int main(int argc, char **argv)
 					pointy2=com[1]+nmav[1]*factor;
 					pointz2=com[2]+nmav[2]*factor;
 
-					if(format == 1) // VMD
+					if(arrow_format == 1) // VMD
 					{
 						// Drawing cylinder
 						pointx=com[0]+nmav[0]*factor*0.7;
@@ -978,7 +978,7 @@ int main(int argc, char **argv)
 						float av[3]; // vector computed from affine model matrix
 						float p1[3],p2[3];
 						FILE *f_cluster;
-						if(format == 1) // VMD
+						if(arrow_format == 1) // VMD
 							sprintf(text,"%saffine_n%d_r%d_c%d.vmd",name,NM_considered+1,r+1,c+1);
 						else // Jmol
 							sprintf(text,"%saffine_n%d_r%d_c%d.txt",name,NM_considered+1,r+1,c+1);
@@ -987,7 +987,7 @@ int main(int argc, char **argv)
 							printf("imodview> Affine-model-Cluster-VMD-file writing error!! \n");
 							exit(1);
 						}
-						if(format == 1) // VMD
+						if(arrow_format == 1) // VMD
 							fprintf(f_cluster,"molecule new\ndraw color %s\n",colortext);
 
 						for(int i = 0; i < ncluster; i++)
@@ -1008,7 +1008,7 @@ int main(int argc, char **argv)
 							//					  // Apply affineRot transformation to given coordinates (pos)
 							//					  // Apply affineOther transformation to given coordinates (pos)
 
-							if(format == 1) // VMD
+							if(arrow_format == 1) // VMD
 							{
 								// Drawing cylinder
 								p1[0] = pos[0] + av[0]*factor*0.7;
@@ -1026,7 +1026,7 @@ int main(int argc, char **argv)
 										pos[0],pos[1],pos[2],p2[0],p2[1],p2[2],colortext,radius*3);
 							}
 						}
-						if(format == 1) // VMD
+						if(arrow_format == 1) // VMD
 							fprintf(f_cluster,"display resetview\n");
 						fclose(f_cluster);
 
@@ -1125,7 +1125,7 @@ int main(int argc, char **argv)
 					// Draws arrow/s and path from affine model
 					sprintf(text,"%sarrow_n%d_r%d_c%d",name,NM_considered+1,r+1,c+1); // file-extension will be set by "drawArrow()"
 
-					drawArrow(format, samples + i_best*3, affine, jmin_best, jmax_best, pathLength_best, lengthPerUnit[i_best], comf,
+					drawArrow(arrow_format, samples + i_best*3, affine, jmin_best, jmax_best, pathLength_best, lengthPerUnit[i_best], comf,
 							delta_path, integration_step,	text, arrow_number, arrow_length, ribbon_width, arrow_width, tip_width,
 							tip_length, arrow_aspect, arrow_to_path, min_aspect, arrows_apart, path_middle_lines);
 
@@ -1243,7 +1243,7 @@ void parseOptions(int argc, char** argv)
 		kthr = KThr.getValue();
 		kthr2 = KThr2.getValue();
 		radius = Radius.getValue();
-		NM_considered = --numNM.getValue();
+		NM_considered = numNM.getValue() - 1; // 1-based on the command line, 0-based here (getValue() is const in TCLAP 1.6)
 		if (NClusters .isSet())
 			requested = NClusters.getValue(); // Number of requested clusters
 		else {
@@ -1259,7 +1259,7 @@ void parseOptions(int argc, char** argv)
 		extend_cutoff = ExtendCutoff.getValue(); // Distance (in Angstroms) to extend small clusters. (Default=10A)
 		pdb_clusters = PDBClusters.getValue(); // Output clusters as the b-factors of pdbs
 
-		format = Format.getValue(); // Arrows output format: 1=VMD, 2=JMol(PMESH). Only for arrows. (Default=JMol)
+		arrow_format = Format.getValue(); // Arrows output format: 1=VMD, 2=JMol(PMESH). Only for arrows. (Default=JMol)
 		plot_sphere = PlotSphere.getValue(); // Plot spheres
 		plot_valid = PlotValid.getValue(); // Plot valid points
 		plot_paths = PlotPaths.getValue(); // Plot valid paths before choosing the best one

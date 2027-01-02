@@ -24,6 +24,8 @@
 ************************************************************************/
 
 #include <stdio.h> // needed by some compilers
+#include <string>
+#include <cli/CmdLine.h> // chacon::CmdLine, on top of TCLAP
 #include "libnma/include/libnma_misc.h" // Mon's NMA Internal Coordinates related library
 #include "libnma/include/libnma_io.h" // Mon's NMA Input-Output library
 #include "libnma/include/libnma_cg.h" // Mon's NMA Coarse-Graining library
@@ -74,17 +76,23 @@ int main( int argc, char * argv[] )
 
 	printf("main>\nmain> Internal coordinates Normal Mode Analysis testing tool v%s\nmain>\n",version);
 
-	if(argc != 3)
+	// Command line: <pdb> <#modes>, as before; -h/--help and -v/--version come
+	// from chacon::CmdLine.
+	std::string pdb_path;
+	int nevec = 0; // Number of computed modes
 	{
-		printf("main> USAGE: inma <pdb> [#modes]\nmain>\n");
-		exit(2);
+		chacon::CmdLine cmd("inma", "Internal coordinates Normal Mode Analysis testing tool", version);
+		TCLAP::UnlabeledValueArg<std::string> Pdb("pdb", "PDB input file", true, "", "pdb", cmd);
+		TCLAP::UnlabeledValueArg<int> Modes("modes", "number of modes to compute", true, 0, "modes", cmd);
+		cmd.parse(argc, argv);
+		pdb_path = Pdb.getValue();
+		nevec = Modes.getValue();
 	}
 
 	// INPUT PARAMETERS (DEFINED BY USER)
 	int model = 2; // Input Coarse-Graining model: 1=C5 2=HA
 	int type = 0;
 	bool nomodel = false; // true --> Avoids CG-model building from input model.
-	int nevec = (int) atoi(argv[2]); // Number of computed modes
 	int verb = 2; // verbose level
 
 	// INITIALIZATION
@@ -95,7 +103,7 @@ int main( int argc, char * argv[] )
 	tri *props; // Aux
 	int *unat; // Aux
 	bool *addrot; // Aux
-	mol = inma_init( argv[1], model, type, &size, &nat, &props, &unat, &addrot, nomodel, verb);
+	mol = inma_init( pdb_path.data(), model, type, &size, &nat, &props, &unat, &addrot, nomodel, verb);
 	// --------------------------------------------------------------------------------------------
 
 	// iNMA

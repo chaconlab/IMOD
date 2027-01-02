@@ -491,7 +491,7 @@ int main( int argc, char * argv[] )
 
 	// COMMAND-LINE PARSER:
 	using namespace TCLAP;
-	chacon::CmdLine cmd(argv[0],"Some text here... Shown with -h option", version );
+	chacon::CmdLine cmd("ilmode", "iLMODE: Internal coordinates Loops Modal analysis tool", version );
 	try {
 
 		//				"  Example-1: %s DHV15_3agoA2.pdb 29 40 -t DHV15_3agnA1_ali.pdb -m 2 -i 1 -a 1 -C 1 -o helixchi -x\n"

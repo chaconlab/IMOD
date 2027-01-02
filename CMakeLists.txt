@@ -116,7 +116,7 @@ set(SRC ${CMAKE_SOURCE_DIR}/src)
 # the same as when the sources sat in src/.
 #   local checkout instead of the download:
 #   cmake -B build -DFETCHCONTENT_SOURCE_DIR_CHACONLIB=/path/to/chaconlib
-set(IMOD_CHACONLIB_TAG "6685764e64546d8c70a6a9acea8588ef53b2ed0f" CACHE STRING "chaconlib commit or tag to build against")
+set(IMOD_CHACONLIB_TAG "d5fb9f939ea4980ff6b8342b172fbb4d94b80144" CACHE STRING "chaconlib commit or tag to build against")
 include(FetchContent)
 FetchContent_Declare(chaconlib
   GIT_REPOSITORY https://github.com/chaconlab/chaconlib.git
@@ -414,11 +414,11 @@ if(IMOD_BUILD_EXTRA_TOOLS)
   if(IMOD_INTEL)
     imod_add_tool(inma OUTPUT inma DIR inma SOURCES inma.cpp
       OPTIONS ${_I3} -qmkl=parallel LINK_OPTIONS -qmkl=parallel -O3
-      LIBS nma ${IMOD_ARPACK_LIB} gfortran pdb2 tools)
+      LIBS nma ${IMOD_ARPACK_LIB} gfortran pdb2 tools chacon::cli)
   else()
     imod_add_tool(inma OUTPUT inma_gcc DIR inma SOURCES inma.cpp
       OPTIONS -O3 -Wall -Wextra -fmessage-length=0
-      LIBS nma pdb2 tools ${IMOD_NUMERIC_LIBS} rt)
+      LIBS nma pdb2 tools ${IMOD_NUMERIC_LIBS} rt chacon::cli)
   endif()
   if(IMOD_INTEL)
     imod_add_tool(pdbtool OUTPUT pdb ROOT ${CHACONLIB_APPS} DIR pdb SOURCES pdb.cpp

@@ -35,7 +35,7 @@ float cte=40;
 void parseOptions(int argc, char** argv)
 {
         std::string temp;
-        chacon::CmdLine cmd("defprot","   ", "1.00" );
+        chacon::CmdLine cmd("defprot", "Protein deformability tool", "1.00" );
 
         try {
 
