@@ -107,7 +107,7 @@ set(SRC ${CMAKE_SOURCE_DIR}/src)
 # the same as when the sources sat in src/.
 #   local checkout instead of the download:
 #   cmake -B build -DFETCHCONTENT_SOURCE_DIR_CHACONLIB=/path/to/chaconlib
-set(IMOD_CHACONLIB_TAG "f0ca4f48456fa5dd70e0063cfdec252a360e9bc3" CACHE STRING "chaconlib commit or tag to build against")
+set(IMOD_CHACONLIB_TAG "539136d488f83b783d9142ee6c26ee6bcec636a8" CACHE STRING "chaconlib commit or tag to build against")
 include(FetchContent)
 FetchContent_Declare(chaconlib
   GIT_REPOSITORY https://github.com/chaconlab/chaconlib.git
@@ -461,3 +461,11 @@ add_test(NAME ilmode_loop_motion
 set_tests_properties(ilmode_loop_motion PROPERTIES
   WORKING_DIRECTORY ${_ilmode_smoke}
   PASS_REGULAR_EXPRESSION "Processed in")
+
+# libpdb reads mmCIF and gzip files through chaconlib's libstructio (gemmi);
+# every libpdb target this build defines links it (chaconlib REFACTOR.md).
+foreach(_t pdb pdb2)
+  if(TARGET ${_t})
+    target_link_libraries(${_t} PUBLIC chacon::structio)
+  endif()
+endforeach()
