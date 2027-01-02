@@ -116,7 +116,7 @@ set(SRC ${CMAKE_SOURCE_DIR}/src)
 # the same as when the sources sat in src/.
 #   local checkout instead of the download:
 #   cmake -B build -DFETCHCONTENT_SOURCE_DIR_CHACONLIB=/path/to/chaconlib
-set(IMOD_CHACONLIB_TAG "6ab147a7ac5ec0e094f56f67d1713d628927c6dd" CACHE STRING "chaconlib commit or tag to build against")
+set(IMOD_CHACONLIB_TAG "6685764e64546d8c70a6a9acea8588ef53b2ed0f" CACHE STRING "chaconlib commit or tag to build against")
 include(FetchContent)
 FetchContent_Declare(chaconlib
   GIT_REPOSITORY https://github.com/chaconlab/chaconlib.git
@@ -391,6 +391,18 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+# xtctool (chaconlib's apps/xtctool): multi-model PDB files to GROMACS .xtc and back.
+# ---------------------------------------------------------------------------
+if(IMOD_INTEL)
+  set(_xtc_name xtctool)
+else()
+  set(_xtc_name xtctool_gcc)
+endif()
+imod_add_tool(xtctool OUTPUT ${_xtc_name} ROOT ${CHACONLIB_APPS} DIR xtctool SOURCES xtctool.cpp
+  OPTIONS -O2 -Wall
+  LIBS chacon::xtc)
+
+# ---------------------------------------------------------------------------
 # Optional extras: tools with an old Release_* directory that the old build
 # scripts never built. Off by default, as those scripts left them out.
 #   pdbtool_gcc (GCC) / pdb (Intel), defprot (Intel only). pcatool moved to the NMA repository.
@@ -439,6 +451,13 @@ if(IMOD_BUILD_EXTRA_TOOLS)
       LIBS pdb2 tools)
   endif()
 endif()
+
+# The programs that save trajectories link chaconlib's XTC writer (their --xtc option)
+foreach(_t imc imove ilmode imorph isearch)
+  if(TARGET ${_t})
+    target_link_libraries(${_t} PRIVATE chacon::xtc)
+  endif()
+endforeach()
 
 # ---------------------------------------------------------------------------
 # Convenience targets

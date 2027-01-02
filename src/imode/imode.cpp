@@ -18,6 +18,7 @@
  * (at your option) any later version.                                   *
  ************************************************************************/
 
+#include <vector>
 #include <stdio.h> // needed in 48Gb-ubuntuserver
 #include <cli/CmdLine.h>
 #include "libnma/include/libnma_misc.h" // Mon's NMA Internal Coordinates related library
@@ -78,6 +79,7 @@ bool just_matrices = false; // true --> disables matrices memory allocation and 
 bool save_matrices_text = false; // false --> saving matrices in text format (otherwise binary)
 bool save_fixfile = false; // true --> save fixation mask file
 bool deform_switch=false; // = true --> enable deformability computations
+bool flex_switch=false; // = true --> enable deformability and flexibility from the internal coordinates covariance
 bool intermolec_switch = false; // Enables inter-molecular force constant factor
 bool inevec_switch = false; // Disables Hess and Kinetic energy matrices calculation and diagonalization. Some input eigenvectors must be provided!
 bool squared_matrices = false; // true --> Using squared matrices instead of the memory-efficient packed triangular storage.
@@ -895,6 +897,158 @@ static void compute_deformability( Macromolecule *mol, int num_atoms, float *coo
 	free(mob);
 }
 
+// Saves the deformability (order 1, the diagonal of the covariance of the dihedrals) and the flexibility
+// (order 2, the variance of the change of each dihedral from one residue to the next) of every residue.
+// covar: inverse of the Hessian (packed), exact. If NULL, the computed modes are used instead.
+static void save_ic_flexibility( Macromolecule *mol, tri *props, bool *fixed, bool *addrot, int size,
+		const double *covar, const floating *eigval, const floating *eigvec, int nevec, timerReal &timer )
+{
+	const char *kinds = "fpabgez"; // backbone dihedrals. Chi has no second order
+	const int nkinds = 7;
+	int num_res = mol->get_num_fragments(), num_atoms = mol->get_num_atoms();
+	icinfo *ics;
+	timer.startTimer();
+
+	int nics = list_ics(mol, props, fixed, model, type, addrot, &ics);
+	if(nics != size)
+	{
+		printf("imode> Error, %d internal coordinates listed but the modes have %d. Forcing exit!\n",nics,size);
+		exit(1);
+	}
+
+	// Index of each dihedral of each residue, -1 if it does not exist or is fixed
+	std::vector<int> index(num_res*nkinds, -1), seg(num_res, -1);
+	for(int i=0; i<size; i++)
+	{
+		const char *k = strchr(kinds, ics[i].kind);
+		if(k != NULL)
+			index[ics[i].res*nkinds + (k-kinds)] = i;
+	}
+	free(ics);
+
+	// Dihedrals of the chain, mobile or not: a frozen one (fixed, or phi of PRO) does not move, but the
+	// change from it to the next one does
+	std::vector<bool> exists(num_res*nkinds, false);
+	int nall = list_ics(mol, props, NULL, model, type, NULL, &ics);
+	for(int i=0; i<nall; i++)
+	{
+		const char *k = strchr(kinds, ics[i].kind);
+		if(k != NULL)
+			exists[ics[i].res*nkinds + (k-kinds)] = true;
+	}
+	free(ics);
+
+	std::vector<double> def(num_res,0.0), flex(num_res,0.0), var(num_res*nkinds,0.0);
+	double trace = 0.0, trace_modes = 0.0;
+	pdbIter *iter = new pdbIter(mol, true, true, true, true);
+	int nres_seg = 0, iseg = 0;
+	for( iter->pos_segment = 0; !iter->gend_segment(); iter->next_segment(), iseg++ )
+	{
+		pdbIter *iter_frag = new pdbIter( iter->get_segment() );
+		for(int i=0; i<iter_frag->num_fragment(); i++)
+			seg[nres_seg++] = iseg;
+		delete iter_frag;
+	}
+	// Phi of PRO, except at the ends
+	for( iter->pos_fragment = 0; !iter->gend_fragment(); iter->next_fragment() )
+	{
+		int r = iter->pos_fragment;
+		if( !strncmp(iter->get_fragment()->getName(),"PRO",3) && r > 0 && seg[r-1] == seg[r] &&
+				( (model != 0 && model != 3) || (r+1 < num_res && seg[r+1] == seg[r]) ) )
+			exists[r*nkinds] = true;
+	}
+
+	for(int r=0; r<num_res; r++)
+		for(int k=0; k<nkinds; k++)
+		{
+			linform q, next;
+			q.n = next.n = 0;
+			if( index[r*nkinds+k] >= 0 )
+			{
+				q.n = 1; q.i[0] = index[r*nkinds+k]; q.c[0] = 1.0;
+				double modes = var_modes(&q, eigval, eigvec, size, 0, nevec);
+				var[r*nkinds+k] = (covar != NULL) ? var_packed(&q, covar) : modes;
+				def[r] += var[r*nkinds+k];
+				trace += var[r*nkinds+k];
+				trace_modes += modes;
+			}
+			if( r+1 < num_res && seg[r+1] == seg[r] && exists[r*nkinds+k] && exists[(r+1)*nkinds+k] )
+			{
+				if( index[(r+1)*nkinds+k] >= 0 )
+				{
+					next.n = 1; next.i[0] = index[(r+1)*nkinds+k]; next.c[0] = 1.0;
+				}
+				// if one of them is frozen the change is the other one
+				linform d = (q.n == 0) ? next : (next.n == 0) ? q : diff_linform(&next, &q);
+				flex[r] += (covar != NULL) ? var_packed(&d, covar) : var_modes(&d, eigval, eigvec, size, 0, nevec);
+			}
+		}
+
+	// Table
+	FILE *f;
+	sprintf(dummy_string,"%s_flex.txt",name);
+	if( !(f = fopen(dummy_string,"w")) )
+	{
+		printf("imode> Error, unable to write %s\n",dummy_string);
+		exit(1);
+	}
+	fprintf(f,"# Dihedral variances [rad^2, in units of KbT], from %s\n",
+			(covar != NULL) ? "the inverse of the Hessian" : "the computed modes");
+	fprintf(f,"# DEF  = deformability, order 1: sum of the variances of the backbone dihedrals of the residue\n");
+	fprintf(f,"# FLEX = flexibility, order 2: sum of the variances of their change to the next residue\n");
+	fprintf(f,"#%5s %3s %5s %12s %12s %12s %12s\n","index","res","resid","DEF","FLEX","var_phi","var_psi");
+	for( iter->pos_fragment = 0; !iter->gend_fragment(); iter->next_fragment() )
+	{
+		int r = iter->pos_fragment;
+		Residue *res = (Residue *) iter->get_fragment();
+		fprintf(f,"%6d %3s %5d %12.5e %12.5e %12.5e %12.5e\n",r,res->getName(),res->getIdNumber(),
+				def[r],flex[r],var[r*nkinds],var[r*nkinds+1]);
+	}
+	fclose(f);
+	sprintf(text,"imode> Dihedral deformability/flexibility:  %35s\n",dummy_string);
+	append_saved_file(text);
+
+	// PDBs with the normalized values as B-factors
+	norm_defmob(num_res, &def[0]);
+	norm_defmob(num_res, &flex[0]);
+	std::vector<double> bdef, bflex;
+	for( iter->pos_fragment = 0; !iter->gend_fragment(); iter->next_fragment() )
+	{
+		pdbIter *iter_at = new pdbIter( (Residue *) iter->get_fragment() );
+		for(int a=0; a<iter_at->num_atom(); a++)
+		{
+			bdef.push_back(def[iter->pos_fragment]);
+			bflex.push_back(flex[iter->pos_fragment]);
+		}
+		delete iter_at;
+	}
+	iter->clean_virtual();
+	delete iter;
+	if( (int) bdef.size() != num_atoms )
+	{
+		printf("imode> Error, %d atoms found in residues but the model has %d. Forcing exit!\n",(int)bdef.size(),num_atoms);
+		exit(1);
+	}
+	std::vector<double> bf(num_atoms);
+	mol->get_Pdbfact(&bf[0]); // restored below
+	mol->exchange_Pdbfact(&bdef[0]);
+	sprintf(dummy_string,"%s_flex1.pdb",name);
+	mol->writePDB(dummy_string);
+	sprintf(text,"imode> Dihedral deformability pdb:          %35s\n",dummy_string);
+	append_saved_file(text);
+	mol->exchange_Pdbfact(&bflex[0]);
+	sprintf(dummy_string,"%s_flex2.pdb",name);
+	mol->writePDB(dummy_string);
+	sprintf(text,"imode> Dihedral flexibility pdb:            %35s\n",dummy_string);
+	append_saved_file(text);
+	mol->exchange_Pdbfact(&bf[0]);
+
+	timer.stopTimer();
+	printf("imode> Dihedral deformability and flexibility: %lf s\n",timer.getElapsedTime());
+	if(covar != NULL)
+		printf("imode> The %d computed modes hold %.1f%% of the total dihedral variance\n",nevec,100.0*trace_modes/trace);
+}
+
 // Computes and saves the Cartesian covariance matrix of the computed modes.
 static void save_covariance_matrix( floating *evec, int size_cart, int nevec, floating *eigval, double KbT,
 		timerReal &timer )
@@ -1420,8 +1574,34 @@ int main( int argc, char * argv[] )
 
 	floating *eigvec = NULL;
 	floating *eigval; // DOUBLE PRECISION
+	double *ic_covar = NULL; // Inverse of the Hessian (--flex)
 	if(!inevec_switch) // If Hessian and Kinetic energy matrices calculation and diagonalization are enabled.
 	{
+		if(flex_switch) // the solvers destroy the Hessian, so its inverse is computed now
+		{
+			size_t npacked = (size_t) size*(size+1)/2;
+			if( !(ic_covar = (double *) malloc(sizeof(double)*npacked)) )
+			{
+				printf("imode> Unable to allocate the covariance matrix. Forcing exit!\n");
+				exit(1);
+			}
+			if(squared_matrices)
+				for(int j=0; j<size; j++)
+					for(int i=0; i<=j; i++)
+						ic_covar[i + (size_t)j*(j+1)/2] = hess_sq[i + (size_t)size*j];
+			else
+				for(size_t i=0; i<npacked; i++)
+					ic_covar[i] = hess_tr[i];
+			timer.startTimer();
+			int info = invert_packed(ic_covar, size);
+			timer.stopTimer();
+			if(info != 0)
+			{
+				printf("imode> Error, the Hessian is not positive definite (LAPACK info= %d): some internal coordinate or chain has too few contacts, try a larger cutoff. Forcing exit!\n",info);
+				exit(1);
+			}
+			printf("imode> Inverse of the Hessian (covariance of the internal coordinates): %lf s\n",timer.getElapsedTime());
+		}
 		solve_eigenproblem(eigvec, eigval, hess_tr, hess_sq, mass_tr, mass_sq, size, nevec, timer);
 	}
 	else // If the eigenvalues/vectors were already provided by the user
@@ -1453,6 +1633,13 @@ int main( int argc, char * argv[] )
 		sprintf(text,"imode> ICS eigenvectors:                    %35s\n",file_ptraj);
 		append_saved_file(text);
 		save_ptraj_modes(file_ptraj, size, 0, modes_saved, eigval, eigvec, norm_modes); // Saves & Normalizes
+	}
+
+	// Deformability and flexibility in internal coordinates
+	if(flex_switch)
+	{
+		save_ic_flexibility(mol, props, fixed, addrot, size, ic_covar, eigval, eigvec, nevec, timer);
+		free(ic_covar);
 	}
 
 	// Conversion from IC into CC is needed
@@ -2255,6 +2442,8 @@ void parseOptions(int argc, char** argv)
 		cmd.add( FixRand );
         SwitchArg Def("d","deform", "Turn on deformability calculations. CAUTION, only suitable for CA-model. (default=disabled).", true);
         cmd.add( Def );
+        SwitchArg Flex("","flex", "Compute the deformability (order 1) and the flexibility (order 2) of every residue in internal coordinates, from the inverse of the Hessian: variance of the backbone dihedrals and of their change between consecutive residues. Valid for all models (default=disabled).", false);
+        cmd.add( Flex );
         ValueArg<std::string> Name("o","name", "Output files basename (default=imode).",false,"imode","string");
         cmd.add( Name );
 		ValueArg<int> Model("m","model", "Coarse-Grained model: 0=CA, 1=C5, 2=Heavy-Atom (default=2).",false,2,"int");
@@ -2344,6 +2533,7 @@ void parseOptions(int argc, char** argv)
 		if( KFile.isSet() )
 			contacts = 5;
 
+		flex_switch = Flex.getValue();
 		if (Def.isSet())
         	deform_switch = true;
 

@@ -42,7 +42,7 @@ cmake -S . -B build
 cmake --build build -j
 ```
 
-The executables land in `bin/`, which is tracked and already holds precompiled Linux binaries (`*_gcc`: GCC with reference BLAS/LAPACK; `*_mkl` or no suffix: Intel oneAPI icpx with MKL), and the static libraries in `build/lib`. This repository builds `imode`, `imc`, `imove`, `imodview`, `imorph`, `ilmode` and `rmsd`, under their historical names with the `_gcc` suffix in the default GCC flavor. Because `bin/` is tracked, a rebuild done to verify something else should use `-DIMOD_BIN_DIR=<dir>` so the shipped binaries stay as they are.
+The executables land in `bin/`, which is tracked and already holds precompiled Linux binaries (`*_gcc`: GCC with reference BLAS/LAPACK; `*_mkl` or no suffix: Intel oneAPI icpx with MKL), and the static libraries in `build/lib`. This repository builds `imode`, `imc`, `imove`, `imodview`, `imorph`, `ilmode`, `rmsd` and `xtctool`, under their historical names with the `_gcc` suffix in the default GCC flavor. Because `bin/` is tracked, a rebuild done to verify something else should use `-DIMOD_BIN_DIR=<dir>` so the shipped binaries stay as they are.
 
 Smoke test, on the input that is in the clone. It is the command of the `ilmode_loop_motion` test that CMake registers, with another output prefix:
 
@@ -80,7 +80,7 @@ If a dependency is missing, configure stops with a message naming it. Point CMak
 | `IMOD_USE_ENV_FLAGS` | `OFF` | While `OFF`, the `CXXFLAGS`, `CFLAGS`, `CPPFLAGS` and `LDFLAGS` of the environment are cleared before `project()`, so an active conda environment cannot add `-march=...` and silently change the numbers. `ON` keeps them |
 | `IMOD_BUILD_EXTRA_TOOLS` | `OFF` | Also builds `inma`, `isearch`, `pdbtool` (`pdb` in the Intel flavor) and `defprot` (Intel only), with the `libenergy` they need. These are the tools that had an old `Release_*` directory but that the `compile*.sh` scripts never ran; the default build produces exactly the binaries the old scripts did |
 | `IMOD_BIN_DIR` | `<repo>/bin` | Where the executables are written. `bin/` is tracked and holds the shipped binaries, so a verification build should point this elsewhere |
-| `IMOD_CHACONLIB_TAG` | `6ab147a7ac5ec0e094f56f67d1713d628927c6dd` | The chaconlib commit `FetchContent` checks out |
+| `IMOD_CHACONLIB_TAG` | `6685764e64546d8c70a6a9acea8588ef53b2ed0f` | The chaconlib commit `FetchContent` checks out |
 | `FETCHCONTENT_SOURCE_DIR_CHACONLIB` | unset | Path of a local chaconlib checkout, used instead of the download |
 
 ## Other flavors
@@ -390,6 +390,10 @@ Only for real expert users!
    --model_out &lt;int&gt;
       Output Coarse-Graining model: 0=CA, 1=C5, 2=Heavy-Atom. The default
      output model will be that selected with the -m option. 
+   --xtc
+      Saves the trajectory as a GROMACS .xtc file, plus a one-model PDB with
+     the atom names (*_top.pdb), instead of a Multi-PDB (default=disabled).
+     An output name ended in .xtc enables it too. 
    --linear
       Enables linear motion instead of sinusoidal bounce
      (default=disabled). 
@@ -408,6 +412,27 @@ Only for real expert users!
    -v,  --version
       Displays version information and exits. 
 </pre>
+
+#### Deformability and flexibility in internal coordinates (`--flex`)
+
+`imode <pdb> --flex` writes `<name>_flex.txt`, and the two normalized values as B-factors in `<name>_flex1.pdb` and `<name>_flex2.pdb`. With &Sigma; = H<sup>-1</sup>, the covariance of the dihedral angles:
+
+- `DEF` (order 1) is the sum of the variances of the backbone dihedrals of the residue: var(&phi;) + var(&psi;), the diagonal of &Sigma;.
+- `FLEX` (order 2) is the variance of their change to the next residue of the chain: var(&phi;<sub>i+1</sub> - &phi;<sub>i</sub>) + var(&psi;<sub>i+1</sub> - &psi;<sub>i</sub>).
+
+Units are rad<sup>2</sup> times KbT. &Sigma; is the inverse of the Hessian, so every mode is included whatever `-n` is, and the result does not depend on the masses. With `--inevec` there is no Hessian and the modes of the file are used. Frozen dihedrals (fixed ones, and the &phi; of proline) have no variance. `-d` still gives the older Cartesian deformability.
+
+<a name="xtctool"></a>
+### xtctool - archive multi-model PDB files as .xtc
+
+```
+xtctool_gcc movie.pdb movie.xtc     # writes movie.xtc and movie_top.pdb
+xtctool_gcc movie.xtc movie.pdb     # restores the multi-model PDB from both
+```
+
+An `.xtc` (GROMACS) holds only coordinates; the rest of the PDB is kept once, in `movie_top.pdb`, so **keep both files**. The coordinates are stored at 0.001 A, the resolution of a PDB. The `.xtc` is read back and compared with the PDB before it gets its name, and the program says whether the original can be restored byte by byte. It never deletes the original. `-p 1000` stores 0.01 A, as GROMACS does. The models must differ only in their coordinates; `--force` accepts other differences and keeps those of the first model. With `-t any.pdb` it converts the `.xtc` of other programs.
+
+`imove`, `imc`, `imorph`, `ilmode` and `isearch` (and `imodfit`, `pcatool` and `rcd` in their repositories) write this format directly with `--xtc`, frame by frame and without a Multi-PDB: `<name>.xtc` and, from the first frame, `<name>_top.pdb`. VMD, PyMOL, MDAnalysis and mdtraj open the pair; `xtctool` gives the Multi-PDB back.
 
 <a name="iMODVIEW"></a>
 ### iMODVIEW - normal modes visualization
@@ -573,6 +598,9 @@ In this section, the basic options to customize trajectories are detailed.
    --otraj &lt;int&gt;
       Output trajectory format: 0-Normal-Mode, 1-Multi-PDB, 2-AMBER
      (default=1). 
+   --xtc
+      Saves the trajectory as a GROMACS .xtc file, plus a one-model PDB with
+     the atom names (*_top.pdb), instead of a Multi-PDB (default=disabled). 
    --cart
       Mandatory if Cartesian modes are supplied, otherwise moving in
      Internal Coordinates (default=disabled). 
@@ -773,6 +801,9 @@ In this section, the basic options to customize your morphing are detailed. Just
       Enables C-alpha RMSD computation (default=disabled). 
    --notraj
       Disables Multi-PDB trajectory movie output (default=disabled). 
+   --xtc
+      Saves the trajectory as a GROMACS .xtc file, plus a one-model PDB with
+     the atom names (*_top.pdb), instead of a Multi-PDB (default=disabled). 
    --nomodel
       Disables PDB model building. Warning: introduced PDB model must match
      the CG selected with the -m option: imode's *_model.pdb, or *_ncac.pdb

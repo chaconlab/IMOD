@@ -21,6 +21,7 @@
 #include <stdio.h> // needed in 48Gb-ubuntuserver
 
 #include "libenergy/include/icosa.h"
+#include <libxtc/include/trajectory.h> // Multi-PDB and .xtc trajectories
 #include <cli/CmdLine.h>
 #include "libnma/include/libnma_time.h" // Real-timer (Santi's)
 #include "libnma/include/libnma_misc.h" // Mon's NMA related library
@@ -60,6 +61,8 @@ char name[FILE_NAME];
 char file_pdb[FILE_NAME];
 char file_ptraj[FILE_NAME];
 char file_out[FILE_NAME];
+bool xtc_switch = false; // =true --> save the samples as .xtc
+xtc::MolTrajectory movie_file; // output samples
 char fix_file[FILE_NAME];
 char proj_file[FILE_NAME];
 char dummy_string[FILE_NAME+64];
@@ -237,7 +240,8 @@ int main(int argc, char **argv)
 	init_aminoacids();
 
 	printf("%s> Input PDB-file %s\n",prog, file_pdb);
-	printf("%s> Multi-PDB output file %s\n",prog, file_out);
+	movie_file.set(prog, file_out, xtc_switch, {file_pdb, file_ptraj});
+	printf("%s> %s output file %s\n",prog, xtc_switch ? "XTC" : "Multi-PDB", movie_file.name());
 	printf("%s> Number of frames to be generated %d\n",prog, ndiv);
 	printf("%s> Normal Mode choosen %d\n",prog, nev);
 	nev--; // NM indices range from 0 to nmodes-1
@@ -518,12 +522,8 @@ int main(int argc, char **argv)
 	printf("%s> Ptraj info: %s  vectors=%d  components=%d\n",prog,file_ptraj,n_vects,ncompi);
 
 	// Deleting old output file
-	FILE *file;
 	if(!nosave_pdb)
-	{
-		file = fopen(file_out,"w");
-		fclose(file);
-	}
+		movie_file.create();
 
 	// Some variables declarations
 	int size;
@@ -1003,7 +1003,7 @@ int main(int argc, char **argv)
 					// Moving in Cartesian coords. from input structure...
 					dummy = new Macromolecule(molx); // dummy model pdb
 					move_cart(dummy, vector, 1);
-					dummy->writeMPDB(file_out,nframe);
+					movie_file.write(dummy,nframe);
 					written_frames++; // counting written frames
 					delete dummy; // needed to free memory
 				}
@@ -1033,7 +1033,7 @@ int main(int argc, char **argv)
 					}
 					else
 						printf("%s> Adding frame %5d to Multi-PDB\n",prog,k);
-					dummy->writeMPDB(file_out,k);
+					movie_file.write(dummy,k);
 					delete dummy; // needed to free memory
 				}
 				else
@@ -1047,7 +1047,7 @@ int main(int argc, char **argv)
 					else
 						printf("%s> Adding frame %5d to Multi-PDB <-- 1st model (%s)\n",prog,k,file_pdb);
 					// Each frame is now generated from the first one! (minimizes error)
-					molx->writeMPDB(file_out,k);
+					movie_file.write(molx,k);
 				}
 			}
 			free(coord);
@@ -1291,7 +1291,7 @@ int main(int argc, char **argv)
 			delete iter_atoms;
 
 			// Saving multi-pdb
-			movie[k]->writeMPDB(file_out,k);
+			movie_file.write(movie[k],k);
 			delete movie[k];
 			printf("\n");
 		}
@@ -1505,7 +1505,7 @@ int main(int argc, char **argv)
 				printf("%s> Added frame %5d to Multi-PDB\n",prog,k);
 			else
 				printf("%s> Added frame %5d to Multi-PDB <-- 1st model (%s)\n",prog,k,file_pdb);
-			movie[k]->writeMPDB(file_out,k);
+			movie_file.write(movie[k],k);
 			delete movie[k];
 		}
 		break;
@@ -1572,11 +1572,11 @@ int main(int argc, char **argv)
 			if(model == 0)
 			{
 				dummyCA = dummy->select_cpy( calpha2 ); // CA selection-copy
-				dummyCA->writeMPDB(file_out,k);
+				movie_file.write(dummyCA,k);
 				delete dummyCA;
 			}
 			else
-				dummy->writeMPDB(file_out,k);
+				movie_file.write(dummy,k);
 
 			// ENERGY related stuff...
 			if(loco_switch || bump_switch)
@@ -1702,7 +1702,7 @@ int main(int argc, char **argv)
 					// Apply rotation (not-necessary)
 				}
 				if(!nosave_pdb)
-					dummyCA->writeMPDB(file_out,nsamples+1);
+					movie_file.write(dummyCA,nsamples+1);
 
 				if(sim_switch)
 					mols[nsamples] = dummyCA;
@@ -1722,7 +1722,7 @@ int main(int argc, char **argv)
 					// Apply rotation (not-necessary)
 				}
 				if(!nosave_pdb)
-					dummy->writeMPDB(file_out,nsamples+1);
+					movie_file.write(dummy,nsamples+1);
 
 				if(sim_switch)
 					mols[nsamples] = dummy;
@@ -1819,10 +1819,12 @@ int main(int argc, char **argv)
 
 	}
 
+	if(!movie_file.close())
+		exit(1);
 	if(proj_switch)
-		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,written_frames);
+		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,movie_file.name(),written_frames);
 	else
-		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,file_out,ndiv);
+		printf("%s>\n%s> Success!\n%s> Written movie: %s (%d frames)\n",prog,prog,prog,movie_file.name(),ndiv);
 
 	// Close energy file
 	if(loco_switch || harmonic_energy)
@@ -1861,6 +1863,8 @@ void parseOptions(int argc, char** argv)
         cmd.add( HarmonicEnergy );
 		SwitchArg NoSavePDB("","nosave_pdb", "Disables saving Multi-PDB file output: <basename>_samples.pdb", true);
 		cmd.add( NoSavePDB );
+		SwitchArg Xtc("","xtc", "Saves the trajectory as a GROMACS .xtc file plus a one-model PDB with the atom names (<name>_top.pdb) instead of a Multi-PDB (default=disabled).", false);
+		cmd.add( Xtc );
 		SwitchArg Energy("","energy", "Enable energy calculations and dump them into the text file <basename>_energy.e", true);
 		cmd.add( Energy );
         ValueArg<std::string> FixIC("","fixIC", "Plain-text file defining the fixed Internal Coordinates. "
@@ -1930,6 +1934,7 @@ void parseOptions(int argc, char** argv)
 		strcpy(file_pdb,((temp=Pdb.getValue()).c_str())); // Gets PDB file name
 		strcpy(file_ptraj,((temp=Ptraj.getValue()).c_str())); // Gets PDB file name
 		sprintf(file_out,"%s_samples.pdb",name); // Samples PDB file
+		xtc_switch = Xtc.isSet();
 		sprintf(file_energy,"%s_samples.e",name); // Samples Energies and Amplitudes file
 
 		strcpy(file_loco,((temp=Loco.getValue()).c_str()));

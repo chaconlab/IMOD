@@ -20,6 +20,7 @@
 
 #include <stdio.h> // needed in 48Gb-ubuntuserver
 #include <cli/CmdLine.h>
+#include <libxtc/include/trajectory.h> // Multi-PDB and .xtc trajectories
 #include "libnma/include/libnma_misc.h" // Mon's NMA related library
 #include "libnma/include/libnma_io.h" // Mon's NMA Input-Output library
 #include "libnma/include/libnma_cg.h" // Mon's NMA Coarse-Graining library
@@ -32,6 +33,8 @@ char version[]="1.14"; // version code
 char file_pdb[FILE_NAME];
 char file_ptraj[FILE_NAME];
 char file_out[FILE_NAME];
+bool xtc_switch = false; // =true --> save the movie as .xtc
+xtc::MolTrajectory movie_file; // output movie
 char fix_file[FILE_NAME];
 char proj_file[FILE_NAME];
 char dummy_string[FILE_NAME];
@@ -95,7 +98,8 @@ int main(int argc, char **argv)
 	parseOptions(argc,argv);
 
 	printf("imove> Input PDB-file %s\n", file_pdb);
-	printf("imove> Multi-PDB output file %s\n", file_out);
+	movie_file.set("imove", file_out, xtc_switch, {file_pdb, file_ptraj});
+	printf("imove> %s output file %s\n", xtc_switch ? "XTC" : "Multi-PDB", movie_file.name());
 	printf("imove> Number of frames to be generated %d\n", ndiv);
 	printf("imove> Normal Mode choosen %d\n", nev);
 	nev--; // NM indices range from 0 to nmodes-1
@@ -335,8 +339,7 @@ int main(int argc, char **argv)
 	double step;
 
 	// Deleting old output file
-	FILE *file = fopen(file_out,"w");
-	fclose(file);
+	movie_file.create();
 
 	// Some variables declarations
 	int size;
@@ -732,7 +735,7 @@ int main(int argc, char **argv)
 					// Moving in Cartesian coords. from input structure...
 					dummy = new Macromolecule(molx); // dummy model pdb
 					move_cart(dummy, vector, 1);
-					dummy->writeMPDB(file_out,nframe);
+					movie_file.write(dummy,nframe);
 					written_frames++; // counting written frames
 					delete dummy; // needed to free memory
 				}
@@ -762,7 +765,7 @@ int main(int argc, char **argv)
 					}
 					else
 						printf("imove> Adding frame %5d to Multi-PDB\n",k);
-					dummy->writeMPDB(file_out,k);
+					movie_file.write(dummy,k);
 					delete dummy; // needed to free memory
 				}
 				else
@@ -776,7 +779,7 @@ int main(int argc, char **argv)
 					else
 						printf("imove> Adding frame %5d to Multi-PDB <-- 1st model (%s)\n",k,file_pdb);
 					// Each frame is now generated from the first one! (minimizes error)
-					molx->writeMPDB(file_out,k);
+					movie_file.write(molx,k);
 				}
 			}
 			free(coord);
@@ -988,7 +991,7 @@ int main(int argc, char **argv)
 				printf("imove> Added frame %5d to Multi-PDB\n",k);
 			else
 				printf("imove> Added frame %5d to Multi-PDB <-- 1st model (%s)\n",k,file_pdb);
-			movie[k]->writeMPDB(file_out,k);
+			movie_file.write(movie[k],k);
 			delete movie[k];
 		}
 		break;
@@ -1201,7 +1204,7 @@ int main(int argc, char **argv)
 				printf("imove> Added frame %5d to Multi-PDB\n",k);
 			else
 				printf("imove> Added frame %5d to Multi-PDB <-- 1st model (%s)\n",k,file_pdb);
-			movie[k]->writeMPDB(file_out,k);
+			movie_file.write(movie[k],k);
 			delete movie[k];
 		}
 		break;
@@ -1272,20 +1275,22 @@ int main(int argc, char **argv)
 			if(model == 0)
 			{
 				dummyCA = dummy->select_cpy( calpha2 ); // CA selection-copy
-				dummyCA->writeMPDB(file_out,k);
+				movie_file.write(dummyCA,k);
 			}
 			else
-				dummy->writeMPDB(file_out,k);
+				movie_file.write(dummy,k);
 			delete dummy; // needed to free memory
 		}
 		break;
 	}
 	}
 
+	if(!movie_file.close())
+		exit(1);
 	if(proj_switch)
-		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",file_out,written_frames);
+		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",movie_file.name(),written_frames);
 	else
-		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",file_out,ndiv);
+		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",movie_file.name(),ndiv);
 }
 
 /*==============================================================================================*/
@@ -1350,12 +1355,15 @@ void parseOptions(int argc, char** argv)
 		ValueArg<int> Model("m","model", "Input modes Coarse-Graining model: 0=CA, 1=C5, 2=Heavy-Atom, 3=NCAC, 4=CA-only (default=2).",false,2,"int");
         cmd.add( Model );
 
+		SwitchArg Xtc("","xtc", "Saves the trajectory as a GROMACS .xtc file plus a one-model PDB with the atom names (<name>_top.pdb) instead of a Multi-PDB (default=disabled). It is also enabled by an output name ended in .xtc.", false);
+		cmd.add( Xtc );
+
 		// Defining required arguments (not labeled)
 		UnlabeledValueArg<std::string> Pdb("pdb1","PDB input file.", true, "default","in_pdb");
 		cmd.add( Pdb );
 		UnlabeledValueArg<std::string> Ptraj("ptraj1","Normal modes input file (.evec).", true, "default","ptraj");
 		cmd.add( Ptraj );
-		UnlabeledValueArg<std::string> Out("out1","Output Multi-PDB file.", true, "default","out_pdb");
+		UnlabeledValueArg<std::string> Out("out1","Output Multi-PDB file (or .xtc, see --xtc).", true, "default","out_pdb");
 		cmd.add( Out );
 		UnlabeledValueArg<int> Nev("nev", "Mode number to be moved (1,2,...,size). If --proj option enabled, then it sets the number of components to be used in ED-trajectory filtration.", true, 1,"int");
 		cmd.add( Nev );
@@ -1366,7 +1374,9 @@ void parseOptions(int argc, char** argv)
 		// Getting the command line arguments.
 		strcpy(file_pdb,((temp=Pdb.getValue()).c_str())); // Gets PDB file name
 		strcpy(file_ptraj,((temp=Ptraj.getValue()).c_str())); // Gets PDB file name
-		strcpy(file_out,((temp=Out.getValue()).c_str())); // Gets PDB file name
+		temp = Out.getValue();
+		xtc_switch = Xtc.isSet() || xtc::is_xtc(temp);
+		strcpy(file_out,temp.c_str()); // Gets PDB file name
 		factor = AmpF.getValue();
         Ta = Temp.getValue();
 		nev = Nev.getValue();

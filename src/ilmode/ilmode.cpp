@@ -15,6 +15,7 @@
 #include <limits>
 
 #include <cli/CmdLine.h> // Command line parser
+#include <libxtc/include/trajectory.h> // Multi-PDB and .xtc trajectories
 #include "libnma/include/libnma_io.h" // Mon's NMA library (Dihedral included)
 #include "libnma/include/libnma_cg.h" // Mon's NMA Coarse-Graining library
 #include "libnma/include/libnma_matrix.h" // Some vector and matrix algebra routines
@@ -74,6 +75,8 @@ char file_loops[FILE_NAME]; // Loops Multi-PDB
 char file_align[FILE_NAME];	// Movie Multi-PDB structure file name
 
 char file_movie[FILE_NAME];	// Movie Multi-PDB structure file name
+bool xtc_switch = false; // =true --> save the trajectory as .xtc
+xtc::MolTrajectory traj_file; // output trajectory: file_movie, or the .xtc
 char file_final[FILE_NAME];	// Morphed PDB structure file name
 char file_log[FILE_NAME]; // Log file
 char name[FILE_NAME];
@@ -397,7 +400,6 @@ void anchor_drift(pdbIter *iter, pdbIter *iter2, tri *props, int ilr, float *p_d
 //	eigvect --> IC eigenvectors, automatic memory allocation if NULL (OUTPUT)
 //	rmsd_conv --> (OPTIONAL) Motion amplitude [RMSD] (motion will stop upon "nsamples" or if "rmsd_conv" RMSD is reached)
 //	iterini --> (OPTIONAL) Reference pdb iterator to compute RMSD
-//	file_movie --> (OPTIONAL) Output Multi-PDB file
 //	delta_rmsd --> (OPTIONAL) Delta RMSD in mode-following strategies (high value means disabled)
 //	p_fi --> (OPTIONAL) Frame index (model index in Multi-PDB file). Automatically updated inside.
 //	chain --> (OPTIONAL) Chain-ID for output Multi-PDB
@@ -405,12 +407,12 @@ void anchor_drift(pdbIter *iter, pdbIter *iter2, tri *props, int ilr, float *p_d
 //	RETURN --> Number of non-null eigenpairs
 inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int type, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsamples, int max_loops_save, double *eigval, double *eigvect, float rmsd_conv = 99999, pdbIter *iterini = NULL,
-		char *file_movie = NULL, float delta_rmsd = 99999, int *p_fi = NULL, char chain = 'A', bool update=false);
+		float delta_rmsd = 99999, int *p_fi = NULL, char chain = 'A', bool update=false);
 
 
 inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int type, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsamples, double *eigval, double *eigvect, float rmsd_conv = 99999, pdbIter *iterini = NULL,
-		char *file_movie = NULL, float delta_rmsd = 99999, int *p_fi = NULL, char chain = 'A', bool update=false);
+		float delta_rmsd = 99999, int *p_fi = NULL, char chain = 'A', bool update=false);
 
 
 
@@ -636,6 +638,9 @@ int main( int argc, char * argv[] )
 		SwitchArg MR("","mc", " Multiple random modal directions.", true);
 		cmd.add( MR );
 
+		SwitchArg Xtc("","xtc", "Saves the trajectory as a GROMACS .xtc file plus a one-model PDB with the atom names (<name>_top.pdb) instead of a Multi-PDB (default=disabled).", false);
+		cmd.add( Xtc );
+
 		ValueArg<std::string> Name("o","name", "Output files basename (default=ilmode).",false,prog,"string");
 		cmd.add( Name );
 
@@ -778,6 +783,7 @@ int main( int argc, char * argv[] )
 			exit(1);
 		}
 
+		xtc_switch = Xtc.isSet();
 		mr_switch = MR.isSet(); // Enable mutliple random directions
 
 		strategy = Strategy.getValue(); // Sampling strategy(0=raw sampling for selected mode "i", 1= hyper-square sampling, etc...
@@ -1709,8 +1715,9 @@ int main( int argc, char * argv[] )
 		// Delete previous trajectory file (if any)
 
 
-		f= fopen(file_movie,"w");
-		fclose(f);
+		traj_file.set(prog, file_movie, xtc_switch, {file_pdb, file_pdb2, file_loops});
+		strcpy(file_movie, traj_file.name()); // ended in .xtc with --xtc
+		traj_file.create();
 		f= fopen(file_final,"w");
 		fclose(f);
 
@@ -1808,7 +1815,7 @@ int main( int argc, char * argv[] )
 				traji=0;
 				if(verb > 1)
 				fprintf(stdout,"> Initial structure dumped into Muli-PDB\n");
-				mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 
 				float *coord; // (pseudo)atomic coordinates single row vector
 
@@ -2372,7 +2379,7 @@ int main( int argc, char * argv[] )
 					{
 						if(verb > 0)
 							fprintf( stdout, "%s> Structure dumped into Muli-PDB dRMSD = %8f > %8f\n", prog, rmsd - last_rmsd, delta_rmsd);
-						mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+						traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 						last_rmsd = rmsd; // Keep last saved RMSD
 					}
 
@@ -2387,7 +2394,7 @@ int main( int argc, char * argv[] )
 				else
 					fprintf( stdout, "%s> Final structure dumped into Muli-PDBs dRMSD = %8f\n", prog, rmsd );
 
-				mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 
 				if(morph_switch) // Morphing protocol
 				{
@@ -2453,7 +2460,7 @@ int main( int argc, char * argv[] )
 
 				// Write just the indicated loop (from Nt anchor (ifr-1) to Ct anchor (ilr+1)) into a Multi-PDB
 				int fi = 1; // Frame index
-				mol->writeMloop(file_movie, fi++, ifr-1, ilr+1, chain); // MON: use parser option...
+				traj_file.write_loop(mol, fi++, ifr-1, ilr+1, chain); // MON: use parser option...
 
 
 				int indx[neig];
@@ -2526,7 +2533,7 @@ int main( int argc, char * argv[] )
 					target_rmsd_ef= target_rmsd;
 
 					follow_mode(refmode, mol, model, type, props, masses, masses_loop, ifa, ifr, ilr, num_atoms_loop, size, nco, maxang, cutoff_k0, nsteps, max_loops_save,
-							eigval, eigvect, target_rmsd_ef, iterini, file_movie, delta_rmsd, &fi, chain, false);
+							eigval, eigvect, target_rmsd_ef, iterini, delta_rmsd, &fi, chain, false);
 
 
 					// Write just the indicated loop (from the index of first residue "ifr" to index of last residue "lfr") into a Multi-PDB
@@ -2567,7 +2574,7 @@ int main( int argc, char * argv[] )
 				traji=0;
 						if(verb > 1)
 							fprintf(stdout,"> Initial structure dumped into Muli-PDB\n");
-						mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+						traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 
 				anchor_drift(iterini, itermol, props, ilr, &adist0, &aang0);
 				fprintf( stdout, "%s> Initial anchor distance and angle: %f A and %f deg\n", prog, adist0, aang0);
@@ -2714,7 +2721,7 @@ int main( int argc, char * argv[] )
 						 set_loop_coords(iterini2, ifa, num_atoms_loop, coordini);
 
 						 follow_mode(mode, molini2, model, type, props, masses, masses_loop, ifa, ifr, ilr, num_atoms_loop, size, nco, maxang, cutoff_k0, nsteps, max_loops_save,
-						 												eigval, eigvect, delta_rmsd, itermol, file_movie, 10000, &fi, chain, false);
+						 												eigval, eigvect, delta_rmsd, itermol, 10000, &fi, chain, false);
 
 
 
@@ -2728,7 +2735,7 @@ int main( int argc, char * argv[] )
 						if (rmsd<target_rmsd  && fabs(ddrift)<0.02 && fabs(adrift)<5) {
 							fprintf(stdout, "val  %d rmsd %7.4f drift %6.3f %5.2f\n", f, rmsd, ddrift, adrift);
 							if(f % 500 == 0)
-							mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+							traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 
 							get_loop_coords(iterini2, ifa, num_atoms_loop, coordini);
 						    set_loop_coords(itermol, ifa, num_atoms_loop, coordini);
@@ -2803,7 +2810,7 @@ int main( int argc, char * argv[] )
 					set_loop_coords(iterini2, ifa, num_atoms_loop, coordini);
 
 					follow_mode(refmode, molini2, model, type, props, masses, masses_loop, ifa, ifr, ilr, num_atoms_loop, size, nco, maxang, cutoff_k0, nsteps, max_loops_save,
-												eigval, eigvect, delta_rmsd, itermol, file_movie, 10000, &fi, chain, false);
+												eigval, eigvect, delta_rmsd, itermol, 10000, &fi, chain, false);
 
 
 					// Write just the indicated loop (from the index of first residue "ifr" to index of last residue "lfr") into a Multi-PDB
@@ -2820,7 +2827,7 @@ int main( int argc, char * argv[] )
 					if (fabs(ddrift)<0.01 && fabs(adrift)<5) {
 					get_loop_coords(iterini2, ifa, num_atoms_loop, coordini);
 					set_loop_coords(itermol, ifa, num_atoms_loop, coordini);
-					mol->writeMloop(file_movie, (traji++), ifr-1, ilr+1, chain);
+					traj_file.write_loop(mol, (traji++), ifr-1, ilr+1, chain);
 
 					fprintf(stdout, "val  %d rmsd %7.4f drift %6.3f %5.2f\n", f, rmsd, ddrift, adrift);
 
@@ -2874,6 +2881,7 @@ int main( int argc, char * argv[] )
 
 		//
 
+		traj_file.close();
 		fclose(f_log); // close log file
 	}
 
@@ -7824,7 +7832,6 @@ void anchor_drift(pdbIter *iter, pdbIter *iter2, tri *props, int ilr, float *p_d
 //	eigvect --> IC eigenvectors, automatic memory allocation if NULL (OUTPUT)
 //	rmsd_conv --> (OPTIONAL) Motion amplitude [RMSD] (motion will stop upon "nsamples" or if "rmsd_conv" RMSD is reached)
 //	iterini --> (OPTIONAL) Reference pdb iterator to compute RMSD
-//	file_movie --> (OPTIONAL) Output Multi-PDB file
 //	delta_rmsd --> (OPTIONAL) Delta RMSD in mode-following strategies (high value means disabled)
 //	p_fi --> (OPTIONAL) Frame index (model index in Multi-PDB file). Automatically updated inside.
 //	chain --> (OPTIONAL) Chain-ID for output Multi-PDB
@@ -7832,7 +7839,7 @@ void anchor_drift(pdbIter *iter, pdbIter *iter2, tri *props, int ilr, float *p_d
 //	RETURN --> Number of non-null eigenpairs
 inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsteps, int max_loops_save, double *eigval, double *eigvect, float rmsd_conv, pdbIter *iterini,
-		char *file_movie, float delta_rmsd, int *p_fi, char chain,  bool update)
+		float delta_rmsd, int *p_fi, char chain,  bool update)
 {
 	float *coord;
 	int nipa;
@@ -8055,7 +8062,7 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int /*ty
 			if(rmsd > rmsd_conv)
 			{
 				if(verb > 0) fprintf(stdout,"follow_mode> Motion convergence reached! dRMSD = %8f > %8f\n", rmsd, rmsd_conv);
-				mol->writeMloop(file_movie, (*p_fi)++, ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (*p_fi)++, ifr-1, ilr+1, chain);
 				if ((*p_fi)>=max_loops_save && max_loops_save!=0) break;
 				break;
 			}
@@ -8066,7 +8073,7 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int /*ty
 				if(verb > 0)
 					fprintf(stdout,"%s> Structure dumped into Muli-PDB dRMSD = %8f > %8f\n", prog, rmsd - last_rmsd, delta_rmsd);
 				{
-				mol->writeMloop(file_movie, (*p_fi)++, ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (*p_fi)++, ifr-1, ilr+1, chain);
 				last_rmsd = rmsd; // Keep last saved RMSD
 				if ((*p_fi)>=max_loops_save && max_loops_save!=0) break;
 
@@ -8133,7 +8140,7 @@ inline int follow_mode(double *refmode0, Macromolecule *mol, int model, int /*ty
 
 inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/, tri *props, float *masses, float *masses_loop, int ifa, int ifr, int ilr,
 		int na, int size, int nco, double maxang, float cutoff, int nsteps, double *eigval, double *eigvect, float rmsd_conv, pdbIter *iterini,
-		char *file_movie, float delta_rmsd, int *p_fi, char chain, bool update)
+		float delta_rmsd, int *p_fi, char chain, bool update)
 {
 	bool debug = false; // dump debug info
 	float *coord;
@@ -8361,7 +8368,7 @@ inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/
 			if(rmsd > rmsd_conv)
 			{
 				if(verb > 0) fprintf(stdout,"follow_mode> Motion convergence reached! dRMSD = %8f > %8f\n", rmsd, rmsd_conv);
-				mol->writeMloop(file_movie, (*p_fi)++, ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (*p_fi)++, ifr-1, ilr+1, chain);
 				break;
 			}
 
@@ -8370,7 +8377,7 @@ inline int MC_mode(double *refmode0, Macromolecule *mol, int model, int /*type*/
 			{
 				if(verb > 0)
 					fprintf(stdout,"%s> Structure dumped into Muli-PDB dRMSD = %8f > %8f\n", prog, rmsd - last_rmsd, delta_rmsd);
-				mol->writeMloop(file_movie, (*p_fi)++, ifr-1, ilr+1, chain);
+				traj_file.write_loop(mol, (*p_fi)++, ifr-1, ilr+1, chain);
 				last_rmsd = rmsd; // Keep last saved RMSD
 			}
 

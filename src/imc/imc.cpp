@@ -24,6 +24,7 @@
 
 #include <stdio.h> // needed by some compilers
 #include <cli/CmdLine.h>
+#include <libxtc/include/trajectory.h> // Multi-PDB and .xtc trajectories
 #include "libnma/include/libnma_misc.h" // Mon's NMA Internal Coordinates related library
 #include "libnma/include/libnma_io.h" // Mon's NMA Input-Output library
 #include "libnma/include/libnma_cg.h" // Mon's NMA Coarse-Graining library
@@ -46,6 +47,8 @@ char file_pdb[FILE_NAME];
 char file_ptraj[FILE_NAME];
 char fix_file[FILE_NAME];
 char file_out[FILE_NAME+64];
+bool xtc_switch = false; // =true --> save the trajectory as .xtc
+xtc::MolTrajectory traj_file; // output trajectory (Multi-PDB or .xtc)
 char name[FILE_NAME];
 char dummy_string[FILE_NAME+64];
 int nmodes=0; // number of modes to be considered
@@ -243,8 +246,13 @@ int main( int argc, char * argv[] )
 		sprintf(file_out,"%s.x",name);
 		break;
 	}
-	printf("imc> Opening output trajectory file: %s\n",file_out);
-	f_out = fopen(file_out,"w"); // opening output file
+	traj_file.set("imc", file_out, xtc_switch, {file_pdb, file_ptraj});
+	printf("imc> Opening output trajectory file: %s\n",traj_file.name());
+	f_out = NULL;
+	if(traj_format == 1)
+		traj_file.create();
+	else
+		f_out = fopen(file_out,"w"); // opening output file
 
 	tri *props;
 	int size=0;
@@ -393,9 +401,8 @@ int main( int argc, char * argv[] )
 	// Multi-PDB trajectory (First frame)
 	if(traj_format == 1)
 	{
-		fclose(f_out); // deleting previous file...
 		if(firstwrite_switch)
-			molr->writeMPDB(file_out,1); // writing first frame (initial model)
+			traj_file.write(molr,1); // writing first frame (initial model)
 			// In VMD, if the first frame is distorted, then the
 			// wire representation looks very ugly.
 	}
@@ -1113,9 +1120,9 @@ int main( int argc, char * argv[] )
 					if(traj_format == 1)
 					{
 						if(model == 0 && mov_method != 3) // CA-model & Not lineal motion
-							molxCA->writeMPDB(file_out,(int)iter/nmovs);
+							traj_file.write(molxCA,(int)iter/nmovs);
 						else
-							molx->writeMPDB(file_out,(int)iter/nmovs);
+							traj_file.write(molx,(int)iter/nmovs);
 					}
 
 					// Saving fame as AMBER's trajectory (.x)
@@ -1201,7 +1208,9 @@ int main( int argc, char * argv[] )
 	if( traj_format != 1 )
 		fclose(f_out); // closing output file
 
-	printf("imc>\nimc> Success!\nimc> Written MC-trajectory: %s (%d frames)\nimc> Bye!\n",file_out,valid);
+	if(!traj_file.close())
+		exit(1);
+	printf("imc>\nimc> Success!\nimc> Written MC-trajectory: %s (%d frames)\nimc> Bye!\n",traj_file.name(),valid);
 
 	return 0;
 }
@@ -1249,6 +1258,8 @@ void parseOptions(int argc, char** argv)
 		cmd.add( Cart );
 		ValueArg<int> TrajFormat("","otraj", "Output trajectory format: 0-Normal-Mode, 1-Multi-PDB, 2-AMBER (default=1).",false,1,"int");
 		cmd.add( TrajFormat );
+		SwitchArg Xtc("","xtc", "Saves the trajectory as a GROMACS .xtc file plus a one-model PDB with the atom names (<name>_top.pdb) instead of a Multi-PDB (default=disabled). Not valid with --otraj 0 or 2.", false);
+		cmd.add( Xtc );
 		ValueArg<float> Rmsd("","Rmsd", "Filter models by target RMSD (default=disabled).",false,0.0,"float");
 		cmd.add( Rmsd );
 		ValueArg<float> Thr("","thr", "Enable filtering by absolute tolerance (default=disabled).",false,0.1,"float");
@@ -1316,6 +1327,12 @@ void parseOptions(int argc, char** argv)
 		nframes= NumFrames.getValue();
 		nmovs= Iter.getValue();
 		traj_format= TrajFormat.getValue();
+		xtc_switch = Xtc.isSet();
+		if(xtc_switch && traj_format != 1)
+		{
+			fprintf(stderr,"imc> Error: --xtc needs the Multi-PDB trajectory (--otraj 1)\n");
+			exit(1);
+		}
 		if(MovType.isSet())
 			mov_method = MovType.getValue();
 		else
