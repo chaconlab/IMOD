@@ -29,7 +29,7 @@ This repository contains three tools that share the same normal mode analysis li
 
 Step-by-step examples for iMOD and iMORPH are in [TUTORIAL.md](TUTORIAL.md) (its iMODFIT part applies to the iMODFIT repository); the ilmode examples are in its section below.
 
-Related repositories: [iMODFIT](https://github.com/chaconlab/IMODFIT) (`imodfit`, `pdb2vol`, `voltool`) and NMA (Cartesian normal mode tools such as `nmacm`, `nmatool` and `pcatool`, formerly built here). Optional extras built with `-DIMOD_BUILD_EXTRA_TOOLS=ON`: `pdbtool`, `defprot`, `inma` (NMA in internal coordinates) and `isearch` (internal-coordinate conformational search, `src/confsearch`).
+Related repositories: [iMODFIT](https://github.com/chaconlab/IMODFIT) (`imodfit`, `pdb2vol`, `voltool`) and NMA (Cartesian normal mode tools such as `nmacm`, `nmatool` and `pcatool`, formerly built here). Optional extras built with `-DIMOD_BUILD_EXTRA_TOOLS=ON`: `pdbtool`, `defprot` and `inma` (NMA in internal coordinates).
 
 The ilmode benchmark sets in `ilmode_benchmarks/` (about 1.27 GB) are stored with Git LFS; see <a href="#ilmode_data">ilmode data</a>.
 
@@ -62,7 +62,7 @@ The clone holds the `ilmode_benchmarks/` sets in Git LFS (about 1.27 GB). `GIT_L
 |---|---|---|
 | CMake 3.16 or later | the build | `cmake_minimum_required(VERSION 3.16)` |
 | g++ (default) or Intel oneAPI `icpx` | every target | `icpx` only with `IMOD_INTEL=ON`; CMake checks the compiler id after `project()` and stops on a mismatch |
-| ARPACK (`libarpack`) | `imode`, `imove`, `imodview`, `imc`, `imorph`, and the extras `inma`, `isearch`, `defprot` | found with `find_library(IMOD_ARPACK_LIB NAMES arpack)`; configure stops if it is absent. `ilmode` does not use it |
+| ARPACK (`libarpack`) | `imode`, `imove`, `imodview`, `imc`, `imorph`, and the extras `inma`, `defprot` | found with `find_library(IMOD_ARPACK_LIB NAMES arpack)`; configure stops if it is absent. `ilmode` does not use it |
 | LAPACK and BLAS | every tool except `rmsd` and `pdbtool` | GCC flavor: `-llapack -lblas`, falling back to `find_package(LAPACK)` when those two are not found (OpenBLAS is accepted). With `IMOD_INTEL=ON` they come from MKL through `-qmkl` |
 | gfortran runtime | the ARPACK tools and `imorph` | linked by name after ARPACK and LAPACK, as the old makefiles did |
 | FFTW3 single precision (`libfftw3f`, `fftw3.h`) | `imorph` | required in the GCC flavor; with `IMOD_INTEL=ON` MKL's FFTW3 wrapper headers are looked up instead and the search is not fatal |
@@ -78,7 +78,7 @@ If a dependency is missing, configure stops with a message naming it. Point CMak
 |---|---|---|
 | `IMOD_INTEL` | `OFF` | Intel oneAPI `icpx` with MKL (`-qmkl`) instead of g++ with reference LAPACK/BLAS. The binaries lose the `_gcc` suffix, except `imorph_mkl`. Adds `-fp-model=precise`, because the `icpx` default (`fast`) reorders floating-point arithmetic. `icpx` is looked up before `project()`, which freezes the compiler, and after `project()` CMake stops if the compiler it actually picked is not `IntelLLVM`; that catches this option passed together with a `-DCMAKE_CXX_COMPILER` from another vendor |
 | `IMOD_USE_ENV_FLAGS` | `OFF` | While `OFF`, the `CXXFLAGS`, `CFLAGS`, `CPPFLAGS` and `LDFLAGS` of the environment are cleared before `project()`, so an active conda environment cannot add `-march=...` and silently change the numbers. `ON` keeps them |
-| `IMOD_BUILD_EXTRA_TOOLS` | `OFF` | Also builds `inma`, `isearch`, `pdbtool` (`pdb` in the Intel flavor) and `defprot` (Intel only), with the `libenergy` they need. These are the tools that had an old `Release_*` directory but that the `compile*.sh` scripts never ran; the default build produces exactly the binaries the old scripts did |
+| `IMOD_BUILD_EXTRA_TOOLS` | `OFF` | Also builds `inma`, `pdbtool` (`pdb` in the Intel flavor) and `defprot` (Intel only). These are the tools that had an old `Release_*` directory but that the `compile*.sh` scripts never ran; the default build produces exactly the binaries the old scripts did |
 | `IMOD_BIN_DIR` | `<repo>/bin` | Where the executables are written. `bin/` is tracked and holds the shipped binaries, so a verification build should point this elsewhere |
 | `IMOD_CHACONLIB_TAG` | `6685764e64546d8c70a6a9acea8588ef53b2ed0f` | The chaconlib commit `FetchContent` checks out |
 | `FETCHCONTENT_SOURCE_DIR_CHACONLIB` | unset | Path of a local chaconlib checkout, used instead of the download |
@@ -107,7 +107,7 @@ cmake --build build --target imorph_all   # imorph and rmsd
 cmake --build build --target ilmode_all   # ilmode
 ```
 
-**Intel flavor.** The `IMOD_INTEL=ON` flags come from the icc-era Eclipse makefiles. Tested on 2026-12-23 with icpx 2026.2.1 and MKL 2026.2.2 from conda, which has no `fftw3.h`: `export PATH=<intel env>/bin:$PATH MKLROOT=<intel env>`, and `-DCMAKE_PREFIX_PATH=<prefix with ARPACK and fftw3.h>`. The build passes `-fp-model=precise`: the icpx default (`fast`) reorders floating-point arithmetic. Every default tool builds and runs the golden suites. Against g++, normal modes agree to 1e-12, the PDB files of `imove`, `imc` and `rmsd` are identical and most `ilmode` cases agree to 0.001 A; the `ilmode` morph differs by up to 0.2 A along the path and 0.007 A at the end. `imode --save_cart` agrees to 1e-12 since 2026-12-30; the Intel binaries shipped before that date wrote wrong Cartesian modes with it (internal modes were right). `imorph` is a Monte Carlo search in which a difference in the last digit changes the path: with 4 MKL threads the final RMSD is 6.98 A against 6.96 A (CA) and 10.24 A against 10.13 A (heavy atoms). The last digits of `imode` also depend on the number of threads; set `OMP_NUM_THREADS` to repeat a run. The golden hashes are for g++ only. The shipped Intel binaries (rebuilt on 2026-12-30) need GLIBC 2.38 and, except `rmsd`, the MKL 2026 libraries (`libmkl_*.so.3`). The extra tools `defprot` and `isearch` link with `-static`, so they need the static MKL libraries (and `libarpack.a` for `defprot`), which that environment lacks; without `-static` they link.
+**Intel flavor.** The `IMOD_INTEL=ON` flags come from the icc-era Eclipse makefiles. Tested on 2026-12-23 with icpx 2026.2.1 and MKL 2026.2.2 from conda, which has no `fftw3.h`: `export PATH=<intel env>/bin:$PATH MKLROOT=<intel env>`, and `-DCMAKE_PREFIX_PATH=<prefix with ARPACK and fftw3.h>`. The build passes `-fp-model=precise`: the icpx default (`fast`) reorders floating-point arithmetic. Every default tool builds and runs the golden suites. Against g++, normal modes agree to 1e-12, the PDB files of `imove`, `imc` and `rmsd` are identical and most `ilmode` cases agree to 0.001 A; the `ilmode` morph differs by up to 0.2 A along the path and 0.007 A at the end. `imode --save_cart` agrees to 1e-12 since 2026-12-30; the Intel binaries shipped before that date wrote wrong Cartesian modes with it (internal modes were right). `imorph` is a Monte Carlo search in which a difference in the last digit changes the path: with 4 MKL threads the final RMSD is 6.98 A against 6.96 A (CA) and 10.24 A against 10.13 A (heavy atoms). The last digits of `imode` also depend on the number of threads; set `OMP_NUM_THREADS` to repeat a run. The golden hashes are for g++ only. The shipped Intel binaries (rebuilt on 2026-12-30) need GLIBC 2.38 and, except `rmsd`, the MKL 2026 libraries (`libmkl_*.so.3`). The extra tool `defprot` links with `-static`, so it needs the static MKL libraries (and `libarpack.a`), which that environment lacks; without `-static` it links.
 
 ## Tests
 
@@ -432,7 +432,7 @@ xtctool_gcc movie.xtc movie.pdb     # restores the multi-model PDB from both
 
 An `.xtc` (GROMACS) holds only coordinates; the rest of the PDB is kept once, in `movie_top.pdb`, so **keep both files**. The coordinates are stored at 0.001 A, the resolution of a PDB. The `.xtc` is read back and compared with the PDB before it gets its name, and the program says whether the original can be restored byte by byte. It never deletes the original. `-p 1000` stores 0.01 A, as GROMACS does. The models must differ only in their coordinates; `--force` accepts other differences and keeps those of the first model. With `-t any.pdb` it converts the `.xtc` of other programs.
 
-`imove`, `imc`, `imorph`, `ilmode` and `isearch` (and `imodfit`, `pcatool` and `rcd` in their repositories) write this format directly with `--xtc`, frame by frame and without a Multi-PDB: `<name>.xtc` and, from the first frame, `<name>_top.pdb`. VMD, PyMOL, MDAnalysis and mdtraj open the pair; `xtctool` gives the Multi-PDB back.
+`imove`, `imc`, `imorph` and `ilmode` (and `imodfit`, `pcatool` and `rcd` in their repositories) write this format directly with `--xtc`, frame by frame and without a Multi-PDB: `<name>.xtc` and, from the first frame, `<name>_top.pdb`. VMD, PyMOL, MDAnalysis and mdtraj open the pair; `xtctool` gives the Multi-PDB back.
 
 <a name="iMODVIEW"></a>
 ### iMODVIEW - normal modes visualization

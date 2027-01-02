@@ -173,6 +173,7 @@ only makes an existing code path reachable through a new option.
 | 2026-12-30: the chaconlib pin updates up to the code of `b50a8ba` | fixes that reach IMOD through the libraries: the Intel `imode --save_cart` wrote wrong Cartesian modes because `libnma` used an uninitialised mass; residues too short for the C5 model now end with an error instead of a crash or NaN modes; long file paths and two crashes of the CA model; `vwMCA3x` body boundary. | Each chaconlib update was rerun against the golden suite; the shipped binaries were rebuilt after each. |
 | 2027-01-02 | `imodview --plot_axis` (affine clustering): the rotation axis was drawn through the centre of mass of the previous cluster, or of an unset array for the first one, because the centre was computed after the axis file was written. It is computed first now. | The golden suite does not use `--plot_axis`; the other imodview outputs are unchanged. |
 | 2027-01-02 | built with chaconlib `6ab147a` (warning fixes, no output change in the golden suite). | `tests/golden/expected.sha256` unchanged. |
+| 2027-01-02 | `isearch` (`src/confsearch`) removed, with its binary and the `libenergy` target only it used. It crashed without `--amps`, always needed a LOCO file and had no golden case. Its last version is in commit `879c070`. | No other program used its code. |
 
 The golden suite itself grew: on 2026-12-30 the `imodVW` case was added for the
 V/W-array path next to the K-matrix path, and then extended to `-m 2`. Both were

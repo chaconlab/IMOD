@@ -406,37 +406,20 @@ imod_add_tool(xtctool OUTPUT ${_xtc_name} ROOT ${CHACONLIB_APPS} DIR xtctool SOU
 # Optional extras: tools with an old Release_* directory that the old build
 # scripts never built. Off by default, as those scripts left them out.
 #   pdbtool_gcc (GCC) / pdb (Intel), defprot (Intel only). pcatool moved to the NMA repository.
-#   inma, isearch (src/inma, src/confsearch): taken from the sbg tree, where
+#   inma (src/inma): taken from the sbg tree, where
 #   only Intel makefiles existed (icpc/icpx -O3 -inline-level=2, MKL). The GCC
 #   flags below are those of the other iMOD tools; they are new, not inherited.
 # ---------------------------------------------------------------------------
 if(IMOD_BUILD_EXTRA_TOOLS)
-  # libenergy, needed by isearch only; flags of the energy library in rcd/korpm.
-  if(IMOD_INTEL)
-    set(_o_energy -g ${_I3})
-  else()
-    set(_o_energy -O3 -Wall -Wextra -fmessage-length=0)
-  endif()
-  imod_add_library(energy OUTPUT energy${_sfx} DIR libenergy
-    SOURCES icosa.cpp korpe.cpp pd2.cpp rama.cpp tobi.cpp
-    INCLUDES ${LIBSRC}/libenergy/include ${LIBSRC}
-    OPTIONS ${_o_energy})
   if(IMOD_INTEL)
     imod_add_tool(inma OUTPUT inma DIR inma SOURCES inma.cpp
       OPTIONS ${_I3} -qmkl=parallel LINK_OPTIONS -qmkl=parallel -O3
       LIBS nma ${IMOD_ARPACK_LIB} gfortran pdb2 tools)
-    imod_add_tool(isearch OUTPUT isearch DIR confsearch SOURCES nmasearch.cpp
-      OPTIONS ${_I3} -qmkl=parallel LINK_OPTIONS -static -qmkl=parallel
-      LIBS energy nma rt pdb2 tools)
   else()
     imod_add_tool(inma OUTPUT inma_gcc DIR inma SOURCES inma.cpp
       OPTIONS -O3 -Wall -Wextra -fmessage-length=0
       LIBS nma pdb2 tools ${IMOD_NUMERIC_LIBS} rt)
-    imod_add_tool(isearch OUTPUT isearch_gcc DIR confsearch SOURCES nmasearch.cpp
-      OPTIONS -O3 -Wall -Wextra -fmessage-length=0
-      LIBS energy nma pdb2 tools ${IMOD_NUMERIC_LIBS} rt)
   endif()
-  target_include_directories(isearch PRIVATE ${CHACONLIB_INCLUDES})
   if(IMOD_INTEL)
     imod_add_tool(pdbtool OUTPUT pdb ROOT ${CHACONLIB_APPS} DIR pdb SOURCES pdb.cpp
       OPTIONS ${_I3} LINK_OPTIONS -O3 LIBS pdb2 tools)
@@ -453,7 +436,7 @@ if(IMOD_BUILD_EXTRA_TOOLS)
 endif()
 
 # The programs that save trajectories link chaconlib's XTC writer (their --xtc option)
-foreach(_t imc imove ilmode imorph isearch)
+foreach(_t imc imove ilmode imorph)
   if(TARGET ${_t})
     target_link_libraries(${_t} PRIVATE chacon::xtc)
   endif()
