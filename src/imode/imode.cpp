@@ -210,7 +210,10 @@ static void build_contacts( twid *&decint, int &nipa, timerReal &timer, TSfunc *
 		// Reads input TS functions (mandatory)
 		printf("imode> Topology and/or Secondary Structure (make_ipasTS) ");
 		if(func_switch)
+		{
+			free(funcs); // main() already read the same file
 			read_TSfunc(file_func, &funcs, &nfunc);
+		}
 		else
 		{
 			printf("imode> Sorry... At this moment you should include always a connection functions file\n");
@@ -1325,7 +1328,7 @@ int main( int argc, char * argv[] )
 	size = count_predicted_ics(iter, props);
 
 	char *ss_table; // SS-table
-	TSfunc *funcs; // SS and Topology functions
+	TSfunc *funcs=NULL; // SS and Topology functions
 	int nfunc=0; // number of functions
 	int nss=0;
 
@@ -2267,6 +2270,9 @@ int main( int argc, char * argv[] )
 
 	printf("imode>\nimode> SAVED FILES:\n%s",saved_files);
 	printf("imode>\nimode> Bye!\n");
+	delete calpha2; // also deletes calpha
+	delete ncac2;   // also deletes ncac
+	free(funcs);
 	exit(0);
 }
 /*==============================================================================================*/

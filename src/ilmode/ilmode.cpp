@@ -1044,7 +1044,7 @@ int main( int argc, char * argv[] )
 			strcpy(saved_files + saved_files_len, text);
 		}
 
-		Macromolecule *mol = NULL, *molNCAC, *molini, *molini2, *molr2 = NULL, *mol2 = NULL, *molNCAC2;
+		Macromolecule *mol = NULL, *molNCAC = NULL, *molini, *molini2, *molr2 = NULL, *mol2 = NULL, *molNCAC2 = NULL;
 
 		if(morph_switch) // Morphing stuff
 		{
@@ -2334,7 +2334,7 @@ int main( int argc, char * argv[] )
 							sprintf(dummy, "%s> Morphing convergence reached! dRMSD = %8f < %8f\n", prog, rmsd_old-rmsd, rmsd_conv);
 							fprintf(f_log, "%s", dummy); // Dump log info
 							fprintf(stdout,"%s",dummy);
-
+							free(cevec); // leaving the frame loop
 							break;
 						}
 					}
@@ -2359,6 +2359,7 @@ int main( int argc, char * argv[] )
 							sprintf(dummy, "%s> Motion convergence reached! dRMSD = %8f < %8f\n", prog, rmsd-rmsd_old, rmsd_conv);
 							fprintf(f_log, "%s", dummy); // Dump log info
 							if (verb > 0) fprintf(stdout,"%s",dummy);
+							free(cevec); // leaving the frame loop
 							break;
 						}
 
@@ -2367,6 +2368,7 @@ int main( int argc, char * argv[] )
 							sprintf(dummy, "%s> Motion convergence reached! RMSD = %8f > %8f target_rmsd\n", prog, rmsd, target_rmsd);
 							fprintf(f_log, "%s", dummy); // Dump log info
 							if (verb > 0) fprintf(stdout,"%s",dummy);
+							free(cevec); // leaving the frame loop
 							break;
 						}
 					}
@@ -2385,8 +2387,7 @@ int main( int argc, char * argv[] )
 
 					rmsd_old = rmsd;
 
-					if(scoring == 1) // Cartesian RMSD scoring
-						free(cevec); // free obsolete Cartesian modes
+					free(cevec); // obsolete Cartesian modes (NULL with angular scoring)
 				}
 
 				if(delta_rmsd != 999999)
@@ -2875,8 +2876,45 @@ int main( int argc, char * argv[] )
 			delete itertar;
 
 		delete molini;
+		delete iterini2;
+		delete molini2;
+		delete iter;
 
+		// Buffers of the loop NMA / motion (allocated once per run)
+		free(decint); // the last contact list (make_ipas_loop reallocates it)
+		free(masses);
+		free(masses_loop);
+		free(refmode);
+		free(alpha);
+		free(tdelta);
+		free(vdelta);
+		free(vdeltaS);
+		free(mode);
+		free(props);
+		free(unat);
 
+		// Coarse-grained models. select() and cg_CA() only reference the atoms of
+		// molr (molr2 for the target), so their containers go without the atoms.
+		if(model == 0)
+		{
+			delete_selection(mol);
+			delete_selection(molNCAC);
+		}
+		else if(model == 3)
+			delete_selection(mol);
+		if(morph_switch)
+		{
+			free(props2);
+			free(unat2);
+			if(model == 0)
+			{
+				delete_selection(mol2);
+				delete_selection(molNCAC2);
+			}
+			else if(model == 3)
+				delete_selection(mol2);
+			delete molr2;
+		}
 		delete molr;
 
 		//
@@ -2895,6 +2933,10 @@ int main( int argc, char * argv[] )
 
 	fprintf(stdout,"%s> Processed in %.3f seconds.\n%s>\n", prog, elapsed_seconds.count(), prog);
 
+	free(input); // the list of input PDBs
+	delete calpha2; // also deletes its Condition objects
+	delete ncac2;
+	delete rg;
 
 	return 0;
 }
@@ -6840,8 +6882,8 @@ float rmsd_loop_residue(pdbIter *iter, pdbIter *iter2, int ifr, int ifr2, int nl
 			rmsd += pow(at[0] - at2[0], 2) + pow(at[1] - at2[1], 2) + pow(at[2] - at2[2], 2);
 
 		}
-		itera->~pdbIter(); // delete iterator
-		iterb->~pdbIter(); // delete iterator
+		delete itera; // delete iterator
+		delete iterb; // delete iterator
 
 
 	}
@@ -6966,7 +7008,7 @@ void loop_dihedrals(pdbIter *iter, int ifr, int nlr, float **p_dihedrals)
 
 		}
 
-		iter3->~pdbIter(); // delete iterator
+		delete iter3; // delete iterator
 	}
 
 	// Show dihedrals for debugging
@@ -7638,6 +7680,7 @@ inline void make_ipas_loop(pdbIter *iterA, pdbIter *iterB, int ifpa, int nla, fl
 	// pdbIter *iterA,*iterB;
 
 	// MON: Bug? (12/4/2022) --> Odd!!! OMG!!!
+	free(decint); // the caller's list is replaced, not grown
 	decint = ( twid * ) malloc(  nla*500 * sizeof( twid ) ); //  60 contacts per atom
 
 	if(debug)

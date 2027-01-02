@@ -427,6 +427,8 @@ free(eigval); free(eigvect);
 free( dist_matrix );
 free(deform);
 free(mob);
+free(bf);
+free(list); // getResInfo() allocates it
 
 
 } else {
@@ -438,6 +440,13 @@ free(mob);
 
 
 fprintf(stderr,"nmac>\nnmac> The End\nnmac>\nnmac>\n");
+
+delete iter2;
+free(coord);
+delete_selection(mol); // CA selection: the atoms belong to molr
+delete calpha2;        // also deletes calpha
+delete molr;
+return 0;
 
 
 }

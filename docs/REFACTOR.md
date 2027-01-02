@@ -23,7 +23,7 @@ listed in [Behaviour changes](#behaviour-changes).
 | Original state | the `version 1.0` commit (2024-08-12), the last upstream commit before the refactor; the first commit is of 2021-10-22, and 131 upstream-era commits preceded the refactor |
 | Build before | one Eclipse-generated makefile set per module and configuration: `src/<module>/Release_gcc` and `Release_intel` (98 such files over 16 modules at the baseline, `Release2_*` for `libpdb`, `Release_gcc_imorph` and `iMORPH_MKL_intel` for `src/nmafit`), driven by `compile_imod.sh`; ten GCC modules were compiled with `-U_FORTIFY_SOURCE` |
 | Version now | `main`. On 2027-01-01 the history was squashed into a single commit, so the commits this record describes are no longer in git; they are identified below by date and content. |
-| Built with | chaconlib `d5fb9f9` (`IMOD_CHACONLIB_TAG` = `d5fb9f939ea4980ff6b8342b172fbb4d94b80144`) |
+| Built with | chaconlib `92bef49` (`IMOD_CHACONLIB_TAG` = `92bef4910e1011fd5d301b812b451e499bd59781`) |
 
 ## What moved out
 

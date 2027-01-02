@@ -310,6 +310,7 @@ int main(int argc, char **argv)
 					}
 				}
 			}
+			delete iter;
 			break;
 		case 1: // FRAGMENT
 			iter_frag = new pdbIter( pdb );
@@ -526,6 +527,7 @@ int main(int argc, char **argv)
 			delete iter_ch;
 			break;
 		}
+		free(nm); // read_ptraj() output
 		break;
 
 		case 2: // DRAW SPRINGS
@@ -1143,6 +1145,7 @@ int main(int argc, char **argv)
 	}
 
 	fclose(Fout);
+	delete pdb;
 	return 0;
 }
 // Main ENDS...

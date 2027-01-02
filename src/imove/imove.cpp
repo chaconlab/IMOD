@@ -129,9 +129,7 @@ int main(int argc, char **argv)
 
 	// Needed to match different CG-models
 	// Warning: A "finer"-grained model is always expected as input!!!
-	Macromolecule *molini;
-	if(modeli != -1) // if an exchange in the CG-model is demanded
-		molini = new Macromolecule(molr);
+	Macromolecule *molini; // copy made below, once the residues are formatted
 
 	if(!nomodel)
 	{
@@ -409,7 +407,7 @@ int main(int argc, char **argv)
 
 	// Needed to match different CG-models
 	// Warning: A "finer"-grained model is allways expected as input pdb!!!
-	Macromolecule *moli = NULL,*molNCAC;
+	Macromolecule *moli = NULL,*molNCAC = NULL;
 	floating *evec;
 	if(modeli != -1)
 	{
@@ -455,6 +453,7 @@ int main(int argc, char **argv)
 		printf( "imove> Selected model number of (pseudo)atoms: %d\n", num_atoms );
 
 		tri *propsi;
+		free(unat); // the "x"-model counts are not used; properCA/MFA allocate them again
 		switch(modeli)
 		{
 		case 0:
@@ -611,6 +610,22 @@ int main(int argc, char **argv)
 		}
 		else // current-model < i-model -->  // "normal" we want: i-model --> current-models
 			changemodelIC(moli, propsi, propsx, eveci, evec, fixedi, fixedx, n_vects, sizei, size, modeli, typei, model, type, false);
+
+		// The "i" model is only needed to convert the modes
+		free(propsi);
+		free(fixedi);
+		free(addrot);
+		free(effseg);
+		if(modeli == 0)
+		{
+			delete_selection(moli); // cg_CA tree over molNCAC's atoms
+			delete_selection(molNCAC);
+		}
+		else if(modeli == 3)
+			delete_selection(moli);
+		else if(modeli == 1)
+			delete moli; // own copy (3BB2R)
+		// modeli == 2: moli is molini itself
 	}
 	else
 	{
@@ -881,6 +896,7 @@ int main(int argc, char **argv)
 				break;
 			}
 			printf("%s\n",ht_timer.print_time_sec());
+			free(coord); // coordMatrix() allocates it for every frame
 
 			// MOVING
 			iter_atoms = new pdbIter( movie[iframe] ); // current frame iterator
@@ -941,6 +957,7 @@ int main(int argc, char **argv)
 				break;
 			}
 			printf("%s\n",ht_timer.print_time_sec());
+			free(coord); // coordMatrix() allocates it for every frame
 
 			// MOVING
 			iter_atoms = new pdbIter( movie[iframe] ); // current frame iterator
@@ -994,6 +1011,8 @@ int main(int argc, char **argv)
 			movie_file.write(movie[k],k);
 			delete movie[k];
 		}
+		free(der);
+		free(movie);
 		break;
 	}
 	case 1: // Moving with V/W arrays
@@ -1097,6 +1116,7 @@ int main(int argc, char **argv)
 				break;
 			}
 			printf("%s  mov=",ht_timer.print_time_sec());
+			free(coord); // coordMatrix() allocates it for every frame
 			fflush(stdout);
 
 			// MOVING
@@ -1156,6 +1176,7 @@ int main(int argc, char **argv)
 				break;
 			}
 			printf("%s  mov=",ht_timer.print_time_sec());
+			free(coord); // coordMatrix() allocates it for every frame
 			fflush(stdout);
 
 			// MOVING
@@ -1207,6 +1228,20 @@ int main(int argc, char **argv)
 			movie_file.write(movie[k],k);
 			delete movie[k];
 		}
+		for(int i=0; V != NULL && i<size; i++) // V/W/body1 are sized by the ICs (see vwMCA3x/vwMFAx)
+		{
+			free(V[i][0]);
+			free(V[i][1]);
+			free(V[i]);
+			free(W[i][0]);
+			free(W[i][1]);
+			free(W[i]);
+			free(body1[i]);
+		}
+		free(V);
+		free(W);
+		free(body1);
+		free(movie);
 		break;
 	}
 	case 2:
@@ -1276,11 +1311,13 @@ int main(int argc, char **argv)
 			{
 				dummyCA = dummy->select_cpy( calpha2 ); // CA selection-copy
 				movie_file.write(dummyCA,k);
+				delete dummyCA;
 			}
 			else
 				movie_file.write(dummy,k);
 			delete dummy; // needed to free memory
 		}
+		free(uu);
 		break;
 	}
 	}
@@ -1291,6 +1328,30 @@ int main(int argc, char **argv)
 		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",movie_file.name(),written_frames);
 	else
 		printf("imove>\nimove> Success!\nimove> Written movie: %s (%d frames)\nimove> Bye!\n",movie_file.name(),ndiv);
+
+	if(evec != eveci) // converted into the "x" model
+		free(evec);
+	free(eveci);
+	free(evali);
+	free(propsx);
+	free(unat);
+	free(fixedx);
+	free(addrotx);
+	delete iter_seg;
+	// CG models: model 0 is a CA tree over the N,CA,C selection, 3 and 4 are selections;
+	// models 1 and 2 are molr itself.
+	if(model == 0)
+	{
+		delete_selection(molx);
+		delete_selection(molNCACx);
+	}
+	else if(model == 3 || model == 4)
+		delete_selection(molx); // (model 3: molNCACx is molx)
+	delete molini;
+	delete molr;
+	delete calpha2; // also deletes calpha
+	delete ncac2;   // also deletes ncac
+	return 0;
 }
 
 /*==============================================================================================*/

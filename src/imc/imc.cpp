@@ -336,6 +336,8 @@ int main( int argc, char * argv[] )
 		size = seg_props(mol, props, fixed, model, type, &addrotx, &effsegx);
 		printf( "imc> Number of ICs predicted by seg_props(): %d\n", size );
 		free(effsegx);
+		free(unat);
+		delete iter_seg;
 	}
 	else // cartesian normal modes
 		size = 3*natoms;
@@ -390,6 +392,7 @@ int main( int argc, char * argv[] )
 			for(int j=0; j< ncomps; j++)
 				invec[ncomps*i + j] /= rmasses[j];
 		}
+		free(rmasses);
 	}
 
 	// Converting eigenvalues to Force Constants (if they are variances from PCA)
@@ -459,7 +462,7 @@ int main( int argc, char * argv[] )
 	double deriv[3];
 	Tcoor pos;
 	Macromolecule *molx,*molxCA = NULL,*molCA = NULL; // allocating copy of the readed macromolecule
-	pdbIter *iter_mol,*iter_molCA = NULL,*iter_temp;
+	pdbIter *iter_mol = NULL,*iter_molCA = NULL,*iter_temp = NULL;
 	Atom *atom;
 	float *coord;
 	trd *der = NULL; // K-matrix pointer (NULL forces memory allocation)
@@ -517,8 +520,7 @@ int main( int argc, char * argv[] )
 	double *uu = NULL; // current motion
 	if(traj_format != 0)
 	{
-		uu = (double *) malloc( sizeof(double) * size );
-		if( !(uu = (double *) malloc( sizeof(double) * size )) )
+		if( !(uu = (double *) malloc( sizeof(double) * size )) ) // (it was allocated twice)
 		{
 			printf("imc> Memory allocation error (uu-vector)!\n");
 			exit(1);
@@ -1129,7 +1131,8 @@ int main( int argc, char * argv[] )
 					if(traj_format == 2)
 					{
 						// CA-model & Not lineal motion & Amber's traj_format
-						if(model == 0 && mov_method != 3)
+						bool swapped = (model == 0 && mov_method != 3);
+						if(swapped)
 						{
 							// Swaping iterators to save in AMBER's trajectory (.x) with CA-model
 							iter_temp = iter_mol;
@@ -1158,7 +1161,10 @@ int main( int argc, char * argv[] )
 						if(cont != 1)
 							fprintf(f_out,"\n");
 
-						iter_mol = iter_temp; // restoring swapped iterator after saving
+						// restoring swapped iterator after saving (only swapped for the CA-model:
+						// restoring it unconditionally loaded the uninitialised iter_temp)
+						if(swapped)
+							iter_mol = iter_temp;
 					}
 				}
 
@@ -1212,6 +1218,30 @@ int main( int argc, char * argv[] )
 		exit(1);
 	printf("imc>\nimc> Success!\nimc> Written MC-trajectory: %s (%d frames)\nimc> Bye!\n",traj_file.name(),valid);
 
+	// Release. molx is a full copy; molxCA/molCA (cg_CA) and the selections only reference atoms
+	// of molx or molr, so only their containers are freed, and molr, owner of the atoms, goes last.
+	free(uu);
+	free(scaling);
+	free(xconf);
+	free(ener);
+	free(invec);
+	free(inval);
+	free(fixed);
+	free(addrotx);
+	if(mov_method != 3)
+		free(props);
+	delete iter_mol;
+	delete iter_molCA;
+	delete iter_atom;
+	delete_selection(molxCA);
+	delete_selection(molCA);
+	delete molx;
+	if(mol != molr && mol != molNCAC)
+		delete_selection(mol);
+	delete_selection(molNCAC);
+	delete molr;
+	delete calpha2; // also deletes calpha
+	delete ncac2;   // also deletes ncac
 	return 0;
 }
 

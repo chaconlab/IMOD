@@ -123,6 +123,12 @@ int main( int argc, char * argv[] )
 	}
 
 	printf("main>\nmain> Good luck!\n");
+	free(modes[0]);
+	free(modes[1]);
+	free(props);
+	free(unat);
+	free(addrot);
+	delete mol; // the read Macromolecule itself (the C5/HA models are built in place)
 	exit(0);
 }
 /*==============================================================================================*/
@@ -266,6 +272,8 @@ Macromolecule *inma_init( char *fpdb, int model, int type,
 		exit(1);
 	}
 
+	delete iter;
+	free(effseg);
 	return(mol); // Output the Coarse-Grained Macromolecule
 }
 
@@ -300,6 +308,7 @@ void inma( double **modes, Macromolecule *mol, float *coord, int nevec, int mode
 
 	// Getting coordinates single row (pseudo-atom model)
 	pdbIter *iter2 = new pdbIter( mol ); // Iterator to screen atoms
+	bool own_coord = (coord == NULL); // coordMatrix() allocates them below: free at the end
 	if(coord == NULL) // then get coordinates directly from Macromolecule
 	{
 		if(verb > 1)
@@ -454,4 +463,6 @@ void inma( double **modes, Macromolecule *mol, float *coord, int nevec, int mode
 
 	modes[0] = eigval;
 	modes[1] = eigvec;
+	if(own_coord)
+		free(coord);
 }
